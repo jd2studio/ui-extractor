@@ -9,7 +9,3 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: APP_USERNAME
-        sync: false
-      - key: APP_PASSWORD
-        sync: false

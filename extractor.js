@@ -72,18 +72,23 @@ function parseCookies(str, url) {
 }
 
 async function extract(opts, outDir, emit) {
+  const progress = (patch) => opts.onProgress?.(patch);
+  const checkCancelled = () => { if (opts.isCancelled?.()) { const e = new Error('Extraction cancelled by user.'); e.code = 'CANCELLED'; throw e; } };
   const startUrl = new URL(opts.url).href;
   const origin = new URL(startUrl).origin;
   const mode = opts.mode === 'faithful' ? 'faithful' : 'snapshot';
-  const maxPages = Math.min(Math.max(parseInt(opts.maxPages) || 1, 1), 50);
+  const maxPages = Math.min(Math.max(parseInt(opts.maxPages) || 1, 1), 2);
   const maxBytes = Math.max(parseFloat(opts.maxFileMB) || 100, 1) * 1024 * 1024;
   const siteDir = path.join(outDir, 'site');
   await fs.mkdir(siteDir, { recursive: true });
 
+  progress({ stage: 'Starting browser', phase: 'browser', completedPages: 0, targetPages: maxPages, discoveredAssets: 0, completedAssets: 0 });
   emit(`Launching browser…`);
   const browser = await chromium.launch({
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
+  opts.registerCancel?.(() => browser.close().catch(() => {}));
+  checkCancelled();
   const mobile = opts.viewport === 'mobile';
   const context = await browser.newContext({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
@@ -115,6 +120,8 @@ async function extract(opts, outDir, emit) {
   const net = limiter(8);
   const assets = new Map(); // url -> Promise<{rel}|null>
   const pending = [];
+  let completedAssets = 0;
+  let discoveredAssets = 0;
   const manifest = { source: startUrl, mode, createdAt: new Date().toISOString(), pages: [], assets: [], skipped: [] };
 
   async function fetchRemote(url) {
@@ -141,6 +148,7 @@ async function extract(opts, outDir, emit) {
     if (assets.has(key)) return assets.get(key);
     const p = (async () => {
       try {
+        checkCancelled();
         let entry = cache.get(key);
         if (!entry) entry = await fetchRemote(key);
         const rel = localPathFor(key, entry.type);
@@ -153,7 +161,9 @@ async function extract(opts, outDir, emit) {
           await fs.writeFile(abs, data);
           manifest.assets.push({ url: key, file: rel, bytes: data.length });
         })().catch((e) => manifest.skipped.push({ url: key, reason: e.message }));
-        pending.push(work);
+        pending.push(work.then(() => { completedAssets++; progress({ stage: 'Collecting assets', phase: 'assets', completedPages: pages.length, targetPages: maxPages, discoveredAssets, completedAssets }); }));
+        discoveredAssets++;
+        progress({ stage: 'Collecting assets', phase: 'assets', completedPages: pages.length, targetPages: maxPages, discoveredAssets, completedAssets });
         emit(`  ↓ ${rel}`);
         return { rel };
       } catch (e) {
@@ -213,7 +223,9 @@ async function extract(opts, outDir, emit) {
   const shotDir = path.join(siteDir, '_extractor', 'screenshots');
 
   while (queue.length && pages.length < maxPages) {
+    checkCancelled();
     const url = queue.shift();
+    progress({ stage: `Capturing page ${pages.length + 1}`, phase: 'pages', completedPages: pages.length, targetPages: Math.min(maxPages, Math.max(queue.length + pages.length, 1)), discoveredAssets, completedAssets });
     emit(`Loading page ${pages.length + 1}/${maxPages}: ${url}`);
     const page = await context.newPage();
     try {
@@ -265,6 +277,7 @@ async function extract(opts, outDir, emit) {
       if (!tokens) tokens = await collectTokens(page).catch(() => null);
 
       pages.push({ url: finalUrl, rel, html, links, title });
+      progress({ stage: 'Capturing pages', phase: 'pages', completedPages: pages.length, targetPages: Math.min(maxPages, Math.max(queue.length + pages.length, 1)), discoveredAssets, completedAssets });
       seen.add(stripHash(finalUrl));
 
       if (maxPages > 1) {
@@ -279,6 +292,7 @@ async function extract(opts, outDir, emit) {
         }
       }
     } catch (e) {
+      checkCancelled();
       emit(`  ✗ failed to load ${url}: ${e.message}`);
       if (!pages.length) { await browser.close(); throw new Error(`Could not load ${url}: ${e.message}`); }
     } finally {
@@ -289,7 +303,9 @@ async function extract(opts, outDir, emit) {
   const pageMap = new Map(pages.map((p) => [stripHash(p.url), p.rel]));
 
   // ---------- Phase 2: rewrite & save ----------
+  progress({ stage: 'Rewriting local files', phase: 'processing', completedPages: pages.length, targetPages: pages.length, discoveredAssets, completedAssets });
   for (const pg of pages) {
+    checkCancelled();
     emit(`Processing ${pg.rel}…`);
     const $ = cheerio.load(pg.html);
     let baseUrl = pg.url;
@@ -365,8 +381,11 @@ async function extract(opts, outDir, emit) {
   }
 
   // Drain background work (CSS children, writes)
-  while (pending.length) await Promise.all(pending.splice(0));
+  while (pending.length) { checkCancelled(); await Promise.all(pending.splice(0)); }
+  checkCancelled();
   await browser.close();
+  opts.registerCancel?.(null);
+  progress({ stage: 'Finalizing files', phase: 'finalizing', completedPages: pages.length, targetPages: pages.length, discoveredAssets, completedAssets });
 
   // ---------- Extras ----------
   if (tokens) await fs.writeFile(path.join(siteDir, '_extractor', 'design-tokens.json'), JSON.stringify(tokens, null, 2)).catch(async () => {
@@ -394,6 +413,7 @@ Use only with sites you own or have permission to copy.
     byCat[c] = byCat[c] || { count: 0, bytes: 0 };
     byCat[c].count++; byCat[c].bytes += a.bytes; totalBytes += a.bytes;
   }
+  progress({ stage: 'Extraction complete', phase: 'done', completedPages: pages.length, targetPages: pages.length, discoveredAssets, completedAssets });
   return { pages: manifest.pages, byCat, totalBytes, skipped: manifest.skipped, tokens, siteDir };
 }
 

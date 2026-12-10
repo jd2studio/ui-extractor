@@ -20,29 +20,6 @@ const app = express();
 // Render health checks must remain accessible even when app password protection is enabled.
 app.get('/health', (_req, res) => res.status(200).json({ ok: true }));
 
-// Protect the public demo from anonymous use. Set APP_USERNAME and APP_PASSWORD in Render.
-app.use((req, res, next) => {
-  if (process.env.NODE_ENV !== 'production') return next();
-  const username = process.env.APP_USERNAME;
-  const password = process.env.APP_PASSWORD;
-  if (!username || !password) return res.status(503).send('Deployment is not configured. Set APP_USERNAME and APP_PASSWORD in Render environment variables.');
-  const header = req.headers.authorization || '';
-  if (!header.startsWith('Basic ')) {
-    res.setHeader('WWW-Authenticate', 'Basic realm="Website UI Extractor"');
-    return res.status(401).send('Authentication required.');
-  }
-  let supplied = '';
-  try { supplied = Buffer.from(header.slice(6), 'base64').toString('utf8'); } catch {}
-  const expected = `${username}:${password}`;
-  const a = Buffer.from(supplied);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    res.setHeader('WWW-Authenticate', 'Basic realm="Website UI Extractor"');
-    return res.status(401).send('Invalid credentials.');
-  }
-  next();
-});
-
 app.use(express.json({ limit: '100kb' }));
 
 // Serve extracted websites on this same public origin (Render exposes one port).
@@ -67,7 +44,7 @@ app.post('/api/extract', (req, res) => {
     return res.status(400).json({ error: 'Enter a valid http(s) URL.' });
   }
   const id = crypto.randomBytes(6).toString('hex');
-  const job = { id, status: 'running', logs: [], url: url.href, startedAt: Date.now(), result: null, error: null };
+  const job = { id, status: 'running', logs: [], url: url.href, startedAt: Date.now(), result: null, error: null, progress: { stage: 'Queued', phase: 'queued', completedPages: 0, targetPages: Math.min(Math.max(parseInt(b.maxPages) || 1, 1), 2), discoveredAssets: 0, completedAssets: 0 }, cancelBrowser: null, cancelRequested: false };
   jobs.set(id, job);
   const outDir = path.join(OUT, id);
   const emit = (m) => { job.logs.push(m); if (job.logs.length > 2000) job.logs.shift(); };
@@ -75,7 +52,7 @@ app.post('/api/extract', (req, res) => {
   (async () => {
     try {
       await fsp.mkdir(outDir, { recursive: true });
-      const result = await extract({ ...b, url: url.href }, outDir, emit);
+      const result = await extract({ ...b, url: url.href, isCancelled: () => job.cancelRequested, registerCancel: (fn) => { job.cancelBrowser = fn; }, onProgress: (patch) => { job.progress = { ...job.progress, ...patch, updatedAt: Date.now() }; } }, outDir, emit);
       emit('Creating ZIP…');
       const zipPath = path.join(outDir, 'site.zip');
       await new Promise((resolve, reject) => {
@@ -96,7 +73,8 @@ app.post('/api/extract', (req, res) => {
       job.status = 'done';
       emit('Done ✔');
     } catch (e) {
-      job.status = 'error'; job.error = e.message; emit('Error: ' + e.message);
+      if (e.code === 'CANCELLED' || job.cancelRequested) { job.status = 'cancelled'; job.error = 'Extraction cancelled. Completed work may be incomplete.'; emit('Extraction cancelled.'); }
+      else { job.status = 'error'; job.error = e.message; emit('Error: ' + e.message); }
     }
   })();
 
@@ -107,7 +85,27 @@ app.get('/api/jobs/:id', (req, res) => {
   const job = jobs.get(req.params.id);
   if (!job) return res.status(404).json({ error: 'Unknown job' });
   const since = parseInt(req.query.since) || 0;
-  res.json({ status: job.status, error: job.error, result: job.result, logs: job.logs.slice(since), next: job.logs.length });
+  const elapsedMs = Date.now() - job.startedAt;
+  const p = job.progress || {};
+  const unitsDone = (p.completedPages || 0) + (p.completedAssets || 0);
+  const unitsTotal = Math.max(unitsDone + Math.max(0, (p.targetPages || 1) - (p.completedPages || 0)) + Math.max(0, (p.discoveredAssets || 0) - (p.completedAssets || 0)), 1);
+  const percent = job.status === 'done' ? 100 : Math.min(94, Math.round((unitsDone / unitsTotal) * 100));
+  const avgMs = unitsDone > 0 ? elapsedMs / unitsDone : 0;
+  const remainingUnits = Math.max(0, unitsTotal - unitsDone);
+  const etaMs = avgMs ? Math.round(avgMs * remainingUnits) : null;
+  res.json({ status: job.status, error: job.error, result: job.result, progress: { ...p, elapsedMs, percent, etaMs, etaLowMs: etaMs ? Math.round(etaMs * 0.7) : null, etaHighMs: etaMs ? Math.round(etaMs * 1.6) : null }, logs: job.logs.slice(since), next: job.logs.length });
+});
+
+
+app.post('/api/jobs/:id/cancel', async (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Unknown job' });
+  if (job.status !== 'running') return res.status(409).json({ error: `Job is already ${job.status}.` });
+  job.cancelRequested = true;
+  job.status = 'cancelling';
+  job.logs.push('Cancellation requested…');
+  try { await job.cancelBrowser?.(); } catch {}
+  res.json({ ok: true, status: 'cancelling' });
 });
 
 app.get('/api/jobs/:id/zip', (req, res) => {

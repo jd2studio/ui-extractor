@@ -1,26 +1,32 @@
-# Website UI Extractor — Render test deployment
+# Website UI Extractor — Phase 1 (Render test deployment)
 
-This package is configured for a Render Docker Web Service. The UI, extraction API, and extracted-site preview are served from one port because Render exposes one public HTTP port per web service.
+This package serves the UI, extraction API, and extracted-site preview from one Render Docker Web Service.
 
-## Deploy (no local Node.js required)
+## Deploy
 
-1. Create a GitHub repository and upload the **contents** of this folder (not the enclosing ZIP).
-2. In Render, choose **New → Web Service** and connect that GitHub repository.
-3. Render should detect `render.yaml`. If configuring manually, choose **Docker** as the runtime and keep the Dockerfile path as `./Dockerfile`.
-4. Choose the **Free** instance for a test deployment.
-5. Add environment variables:
-   - `APP_USERNAME`: choose a private username.
-   - `APP_PASSWORD`: choose a strong, private password.
-6. Deploy. When the build finishes, open the `onrender.com` URL. The browser will ask for the username and password.
+1. Upload the **contents** of this folder to the root of your GitHub repository.
+2. In Render, choose **New → Web Service** and connect the repository.
+3. Select the Docker runtime / Dockerfile deployment. `render.yaml` uses `./Dockerfile`.
+4. Choose a plan suitable for the test workload and deploy.
+5. No `APP_USERNAME` or `APP_PASSWORD` variables are required in this Phase 1 public demo.
 
-## Important free-tier limitations
+## Phase 1 changes
 
-- Free Render web services sleep after 15 minutes without inbound traffic and can take about a minute to wake.
-- The free instance has 512 MB RAM and 0.1 CPU. Chromium can exceed this on large or complex sites, so extraction may fail or the service may restart. Start with small websites and one page.
-- The filesystem is ephemeral. Extracted files and ZIPs can disappear after a restart, redeploy, or spin-down. Download the ZIP as soon as extraction completes.
-- Preview pages are sandboxed for security. Some extracted websites that depend on same-origin APIs, popups, or special browser permissions may not behave exactly like the live site.
-- This is intended for private testing, not production or multiple users.
+- Public demo access without HTTP Basic Auth.
+- Maximum 2 pages per extraction in the current demo.
+- Elapsed timer and a live estimated remaining-time range. The ETA is calculated from observed page/asset work and is approximate; it is not a guaranteed finish time.
+- Real cancellation endpoint that closes the active Playwright browser and stops the job.
+- Live progress stage, page counts and asset counts.
+- Light/dark theme toggle with saved preference in the browser.
+
+## Important limitations
+
+- This is a Phase 1 prototype, not yet ready for unrestricted public launch. Before opening it broadly, add rate limits, per-user quotas, SSRF/private-network protections, concurrency limits, job persistence/cleanup, and abuse monitoring.
+- Render free instances have limited RAM/CPU; Chromium may fail on large pages.
+- The filesystem is ephemeral. Download ZIPs promptly; files can disappear after restarts or redeploys.
+- Cancellation stops the active browser job. A cancelled run does not currently create a downloadable partial ZIP.
+- Authentication, credits, payment and the 3-day credit refill are intentionally deferred to a later phase.
 
 ## Local development
 
-`npm install` then `npm start`. The production basic-auth gate is only enabled when `NODE_ENV=production`.
+`npm install` then `npm start`.

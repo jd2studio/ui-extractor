@@ -1,4 +1,4 @@
-# Match the Playwright image version to the npm Playwright dependency (1.49.0).
+# Match the Playwright image version to the npm Playwright dependency resolved in package-lock.json (1.65.2).
 FROM mcr.microsoft.com/playwright:v1.65.2-jammy
 
 WORKDIR /app
