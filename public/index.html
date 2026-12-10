@@ -54,6 +54,28 @@
   ul.sk{margin:0;padding-left:18px;color:var(--muted);font:12px var(--mono);max-height:140px;overflow:auto}
   footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
   .hidden{display:none}
+  .intro{display:flex;gap:12px;align-items:flex-start;background:linear-gradient(135deg,#201b3b,#171923);border:1px solid #393153;border-radius:12px;padding:14px 16px;margin:0 0 18px}
+  .intro .mark{width:30px;height:30px;flex:0 0 30px;border-radius:9px;background:#7c5cff22;color:#b7a7ff;display:grid;place-items:center;font-weight:800}
+  .intro strong{display:block;font-size:13px;margin-bottom:2px}
+  .intro p{margin:0;color:var(--muted);font-size:12px}
+  .field-note{font-size:12px;color:var(--muted);margin:8px 0 0}
+  .progress-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px}
+  .progress-title{font-weight:700;font-size:16px}
+  .phase{font-size:12px;color:#c4b5fd;margin-top:3px}
+  .timer{min-width:112px;text-align:right;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 11px}
+  .timer span{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em}
+  .timer strong{font:700 20px var(--mono);font-variant-numeric:tabular-nums}
+  .wait-note{font-size:12px;color:var(--muted);margin:0 0 12px}
+  .bar{height:6px;margin-bottom:14px}
+  .bar i{width:28%}
+  .log-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 7px}
+  .log-head label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+  .log-toggle{padding:5px 9px;font-size:11px}
+  #log{height:190px}
+  .success-meta{color:var(--muted);font-size:13px;margin:0 0 14px}
+  .tip{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:12px;margin-top:14px;color:var(--muted);font-size:12px}
+  .tip b{color:var(--text)}
+  @media(max-width:600px){.wrap{padding:24px 14px 56px}.row{flex-direction:column}.row button{width:100%}.progress-head{align-items:center}.timer{min-width:100px}.card{padding:16px}}
 </style>
 </head>
 <body>
@@ -61,10 +83,15 @@
   <header><div class="logo">UI</div><h1>UI Extractor</h1></header>
   <p class="sub">Paste a URL. Get a working offline copy: HTML, CSS, JS, images, fonts and video, all re-linked to local files.</p>
 
+  <div class="intro">
+    <div class="mark">i</div>
+    <div><strong>Your extraction runs in the background</strong><p>Keep this tab open while we capture the page and collect its assets. You can follow the live activity and elapsed time below.</p></div>
+  </div>
+
   <form id="form" class="card">
     <div class="row">
       <input id="url" type="text" placeholder="https://example.com" autocomplete="off" required autofocus>
-      <button id="go" type="submit">Extract</button>
+      <button id="go" type="submit">Start extraction <span aria-hidden="true">→</span></button>
     </div>
 
     <div class="grid">
@@ -94,6 +121,8 @@
       <label class="chk"><input id="screenshot" type="checkbox" checked> Save full-page screenshots</label>
     </div>
 
+    <p class="field-note">Tip: Start with 1 page to check the result. Larger crawls and media-heavy websites take longer.</p>
+
     <details>
       <summary>Logged-in pages (optional)</summary>
       <label class="f" for="cookies" style="margin-top:12px">Cookie header</label>
@@ -102,9 +131,16 @@
     </details>
   </form>
 
-  <section id="progress" class="card hidden">
+  <section id="progress" class="card hidden" aria-live="polite">
+    <div class="progress-head">
+      <div><div class="progress-title" id="progressTitle">Preparing your extraction…</div><div class="phase" id="phase">Starting browser</div></div>
+      <div class="timer"><span>Time elapsed</span><strong id="elapsed">00:00</strong></div>
+    </div>
+    <p class="wait-note" id="waitNote">Most single-page captures take around 30 seconds to 3 minutes. Complex sites can take longer; this is a guide, not a guaranteed ETA.</p>
     <div class="bar" id="bar"><i></i></div>
+    <div class="log-head"><label for="log">Live activity</label><button type="button" class="ghost log-toggle" id="toggleLog">Hide log</button></div>
     <div id="log"></div>
+    <div class="tip"><b>Please keep this tab open.</b> The timer shows time spent so far. Extraction speed depends on the website, page count, network and asset sizes.</div>
   </section>
 
   <section id="result" class="card hidden">
@@ -121,16 +157,63 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const fmt = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1024).toFixed(0) + ' KB';
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let startedAt = 0;
+let timerHandle = null;
+let logVisible = true;
+
+function elapsedText(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  return h ? `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}` : `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+}
+function startTimer() {
+  startedAt = Date.now();
+  $('elapsed').textContent = '00:00';
+  clearInterval(timerHandle);
+  timerHandle = setInterval(() => $('elapsed').textContent = elapsedText(Date.now() - startedAt), 250);
+}
+function stopTimer() {
+  clearInterval(timerHandle);
+  timerHandle = null;
+  if (startedAt) $('elapsed').textContent = elapsedText(Date.now() - startedAt);
+}
+function updatePhase(lines) {
+  const last = lines.slice().reverse().find(Boolean) || '';
+  const rules = [
+    [/launch|browser|navigat|opening/i, 'Opening the website'],
+    [/scroll|lazy|loading/i, 'Loading page content'],
+    [/page|crawl|discover/i, 'Capturing pages'],
+    [/download|asset|image|font|video|css|javascript|\.js|\.css/i, 'Collecting website assets'],
+    [/token|design/i, 'Analysing design styles'],
+    [/zip|compress/i, 'Packaging your download'],
+    [/done/i, 'Finishing up']
+  ];
+  const match = rules.find(([re]) => re.test(last));
+  if (match) $('phase').textContent = match[1];
+}
+$('toggleLog').addEventListener('click', () => {
+  logVisible = !logVisible;
+  $('log').classList.toggle('hidden', !logVisible);
+  $('toggleLog').textContent = logVisible ? 'Hide log' : 'Show log';
+});
 
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  $('go').disabled = true; $('go').textContent = 'Working…';
+  const target = $('url').value.trim();
+  if (!target) return;
+  $('go').disabled = true; $('go').textContent = 'Starting…';
   $('result').classList.add('hidden'); $('progress').classList.remove('hidden');
   $('bar').classList.remove('hidden'); $('log').textContent = '';
+  $('progressTitle').textContent = 'Your extraction is in progress';
+  $('phase').textContent = 'Queueing extraction';
+  $('waitNote').textContent = 'Most single-page captures take around 30 seconds to 3 minutes. Complex sites can take longer; this is a guide, not a guaranteed ETA.';
+  startTimer();
 
   const body = {
-    url: $('url').value.trim(), mode: $('mode').value, viewport: $('viewport').value,
+    url: target, mode: $('mode').value, viewport: $('viewport').value,
     maxPages: $('maxPages').value, maxFileMB: $('maxFileMB').value,
     scroll: $('scroll').checked, screenshot: $('screenshot').checked, cookies: $('cookies').value.trim(),
   };
@@ -139,33 +222,48 @@ $('form').addEventListener('submit', async (e) => {
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || 'Request failed');
     poll(j.id);
-  } catch (err) { finish(); $('log').textContent = 'Error: ' + err.message; }
+  } catch (err) { stopTimer(); finish(); showError(err.message); }
 });
 
-function finish() { $('go').disabled = false; $('go').textContent = 'Extract'; $('bar').classList.add('hidden'); }
+function finish() {
+  stopTimer();
+  $('go').disabled = false; $('go').textContent = 'Start extraction →';
+  $('bar').classList.add('hidden');
+}
 
 async function poll(id, since = 0) {
   try {
-    const j = await (await fetch(`/api/jobs/${id}?since=${since}`)).json();
+    const response = await fetch(`/api/jobs/${id}?since=${since}`);
+    if (!response.ok) throw new Error('Could not read extraction status');
+    const j = await response.json();
     if (j.logs.length) {
       const log = $('log'); log.textContent += j.logs.join('\n') + '\n'; log.scrollTop = log.scrollHeight;
+      updatePhase(j.logs);
     }
-    if (j.status === 'running') return setTimeout(() => poll(id, j.next), 700);
+    if (j.status === 'running') return setTimeout(() => poll(id, j.next), 800);
     finish();
     if (j.status === 'error') return showError(j.error);
+    $('progressTitle').textContent = 'Extraction completed';
+    $('phase').textContent = 'Your files are ready';
+    $('waitNote').textContent = `Completed in ${$('elapsed').textContent}. Your extracted website is ready to preview or download.`;
     showResult(id, j.result);
-  } catch (e) { setTimeout(() => poll(id, since), 1500); }
+  } catch (e) {
+    $('phase').textContent = 'Reconnecting to extraction status…';
+    setTimeout(() => poll(id, since), 1800);
+  }
 }
 
 function showError(msg) {
   $('result').classList.remove('hidden');
-  $('resHead').innerHTML = `<h2 class="err" style="margin:0">Extraction failed</h2><p>${esc(msg)}</p>`;
+  $('progressTitle').textContent = 'Extraction stopped';
+  $('phase').textContent = 'Something needs attention';
+  $('resHead').innerHTML = `<h2 class="err" style="margin:0">Extraction failed</h2><p>${esc(msg)}</p><p class="success-meta">Time spent: ${esc($('elapsed').textContent)}</p>`;
   $('stats').innerHTML = $('actions').innerHTML = $('tokens').innerHTML = $('skipped').innerHTML = '';
 }
 
 function showResult(id, r) {
   $('result').classList.remove('hidden');
-  $('resHead').innerHTML = `<h2 class="ok" style="margin:0 0 4px">Extracted ${esc(r.host)}</h2>`;
+  $('resHead').innerHTML = `<h2 class="ok" style="margin:0 0 4px">Successfully extracted ${esc(r.host)}</h2><p class="success-meta">Finished in ${esc($('elapsed').textContent)} · Your files are ready.</p>`;
   const c = r.byCat || {};
   const stat = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
   $('stats').innerHTML =
