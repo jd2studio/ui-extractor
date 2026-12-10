@@ -79,6 +79,9 @@ async function extract(opts, outDir, emit) {
   const mode = opts.mode === 'faithful' ? 'faithful' : 'snapshot';
   const maxPages = Math.min(Math.max(parseInt(opts.maxPages) || 1, 1), 2);
   const maxBytes = Math.max(parseFloat(opts.maxFileMB) || 100, 1) * 1024 * 1024;
+  const extractionType = ['screenshots', 'resources', 'source', 'complete'].includes(opts.extractionType) ? opts.extractionType : 'complete';
+  const selectedTypes = new Set(Array.isArray(opts.resourceTypes) ? opts.resourceTypes : ['css', 'js', 'images', 'fonts', 'media']);
+  const captureResources = extractionType !== 'screenshots';
   const siteDir = path.join(outDir, 'site');
   await fs.mkdir(siteDir, { recursive: true });
 
@@ -122,7 +125,7 @@ async function extract(opts, outDir, emit) {
   const pending = [];
   let completedAssets = 0;
   let discoveredAssets = 0;
-  const manifest = { source: startUrl, mode, createdAt: new Date().toISOString(), pages: [], assets: [], skipped: [] };
+  const manifest = { source: startUrl, mode, extractionType, selectedTypes: [...selectedTypes], createdAt: new Date().toISOString(), pages: [], assets: [], skipped: [] };
 
   async function fetchRemote(url) {
     return net(async () => {
@@ -145,6 +148,11 @@ async function extract(opts, outDir, emit) {
   // Download one asset; resolves to {rel} as soon as it's fetched (CSS children processed in background).
   function ensure(url) {
     const key = stripHash(url);
+    if (!captureResources) return Promise.resolve(null);
+    const parsed = (() => { try { return new URL(key); } catch { return null; } })();
+    const guessedExt = parsed ? path.extname(parsed.pathname).toLowerCase() : '';
+    const guessedCategory = category(guessedExt);
+    if (guessedCategory !== 'other' && !selectedTypes.has(guessedCategory)) return Promise.resolve(null);
     if (assets.has(key)) return assets.get(key);
     const p = (async () => {
       try {
@@ -414,7 +422,7 @@ Use only with sites you own or have permission to copy.
     byCat[c].count++; byCat[c].bytes += a.bytes; totalBytes += a.bytes;
   }
   progress({ stage: 'Extraction complete', phase: 'done', completedPages: pages.length, targetPages: pages.length, discoveredAssets, completedAssets });
-  return { pages: manifest.pages, byCat, totalBytes, skipped: manifest.skipped, tokens, siteDir };
+  return { pages: manifest.pages, byCat, totalBytes, skipped: manifest.skipped, tokens, siteDir, extractionType, selectedTypes: [...selectedTypes] };
 }
 
 async function collectTokens(page) {

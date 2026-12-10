@@ -64,7 +64,7 @@ app.post('/api/extract', (req, res) => {
         zip.finalize();
       });
       job.result = {
-        pages: result.pages, byCat: result.byCat, totalBytes: result.totalBytes,
+        pages: result.pages, byCat: result.byCat, totalBytes: result.totalBytes, extractionType: result.extractionType, selectedTypes: result.selectedTypes,
         skipped: result.skipped.slice(0, 50), skippedCount: result.skipped.length, tokens: result.tokens,
         zipBytes: (await fsp.stat(zipPath)).size,
         previewUrl: `/preview/${id}/index.html`,
