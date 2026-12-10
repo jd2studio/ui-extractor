@@ -13,7 +13,43 @@ const OUT = path.join(__dirname, 'output');
 fs.mkdirSync(OUT, { recursive: true });
 
 const jobs = new Map();
+const JOB_STORE = path.join(OUT, '_jobs');
+fs.mkdirSync(JOB_STORE, { recursive: true });
 const ID_RE = /^[a-f0-9]{12}$/;
+
+function persistJob(job) {
+  // Small atomic snapshot: a process restart should not turn a known job into
+  // an unexplained 404. Active jobs are marked interrupted during recovery.
+  const snapshot = {
+    id: job.id, status: job.status, logs: job.logs.slice(-500), url: job.url,
+    startedAt: job.startedAt, updatedAt: Date.now(), result: job.result,
+    error: job.error, progress: job.progress,
+  };
+  const target = path.join(JOB_STORE, `${job.id}.json`);
+  const temp = `${target}.tmp`;
+  try { fs.writeFileSync(temp, JSON.stringify(snapshot)); fs.renameSync(temp, target); }
+  catch (err) { console.error('Could not persist job state:', err.message); }
+}
+
+function restoreJobs() {
+  try {
+    for (const name of fs.readdirSync(JOB_STORE)) {
+      if (!/^[a-f0-9]{12}\.json$/.test(name)) continue;
+      try {
+        const saved = JSON.parse(fs.readFileSync(path.join(JOB_STORE, name), 'utf8'));
+        if (!saved.id || !ID_RE.test(saved.id)) continue;
+        if (saved.status === 'running' || saved.status === 'cancelling') {
+          saved.status = 'interrupted';
+          saved.error = 'The server restarted while this extraction was running. Start a new extraction.';
+          saved.logs = [...(saved.logs || []), 'Extraction interrupted because the server restarted.'];
+          persistJob(saved);
+        }
+        jobs.set(saved.id, { ...saved, cancelBrowser: null, cancelRequested: false });
+      } catch (err) { console.error(`Could not restore job ${name}:`, err.message); }
+    }
+  } catch (err) { console.error('Could not restore job history:', err.message); }
+}
+restoreJobs();
 
 const app = express();
 
@@ -47,12 +83,13 @@ app.post('/api/extract', (req, res) => {
   const job = { id, status: 'running', logs: [], url: url.href, startedAt: Date.now(), result: null, error: null, progress: { stage: 'Queued', phase: 'queued', completedPages: 0, targetPages: Math.min(Math.max(parseInt(b.maxPages) || 1, 1), 2), discoveredAssets: 0, completedAssets: 0 }, cancelBrowser: null, cancelRequested: false };
   jobs.set(id, job);
   const outDir = path.join(OUT, id);
-  const emit = (m) => { job.logs.push(m); if (job.logs.length > 2000) job.logs.shift(); };
+  const emit = (m) => { job.logs.push(m); if (job.logs.length > 2000) job.logs.shift(); persistJob(job); };
+  persistJob(job);
 
   (async () => {
     try {
       await fsp.mkdir(outDir, { recursive: true });
-      const result = await extract({ ...b, url: url.href, isCancelled: () => job.cancelRequested, registerCancel: (fn) => { job.cancelBrowser = fn; }, onProgress: (patch) => { job.progress = { ...job.progress, ...patch, updatedAt: Date.now() }; } }, outDir, emit);
+      const result = await extract({ ...b, url: url.href, isCancelled: () => job.cancelRequested, registerCancel: (fn) => { job.cancelBrowser = fn; }, onProgress: (patch) => { job.progress = { ...job.progress, ...patch, updatedAt: Date.now() }; persistJob(job); } }, outDir, emit);
       emit('Creating ZIP…');
       const zipPath = path.join(outDir, 'site.zip');
       await new Promise((resolve, reject) => {
@@ -72,9 +109,12 @@ app.post('/api/extract', (req, res) => {
       };
       job.status = 'done';
       emit('Done ✔');
+      persistJob(job);
     } catch (e) {
-      if (e.code === 'CANCELLED' || job.cancelRequested) { job.status = 'cancelled'; job.error = 'Extraction cancelled. Completed work may be incomplete.'; emit('Extraction cancelled.'); }
+      if (job.shutdownRequested) { job.status = 'interrupted'; job.error = 'The server restarted or shut down during extraction. Start a new extraction.'; emit('Extraction interrupted by server shutdown.'); }
+      else if (e.code === 'CANCELLED' || job.cancelRequested) { job.status = 'cancelled'; job.error = 'Extraction cancelled. Completed work may be incomplete.'; emit('Extraction cancelled.'); }
       else { job.status = 'error'; job.error = e.message; emit('Error: ' + e.message); }
+      persistJob(job);
     }
   })();
 
@@ -104,6 +144,7 @@ app.post('/api/jobs/:id/cancel', async (req, res) => {
   job.cancelRequested = true;
   job.status = 'cancelling';
   job.logs.push('Cancellation requested…');
+  persistJob(job);
   try { await job.cancelBrowser?.(); } catch {}
   res.json({ ok: true, status: 'cancelling' });
 });
@@ -115,4 +156,24 @@ app.get('/api/jobs/:id/zip', (req, res) => {
   res.download(path.join(OUT, id, 'site.zip'), `${job.result.host.replace(/[^\w.-]/g, '_')}-ui-extract.zip`);
 });
 
-app.listen(PORT, HOST, () => console.log(`UI Extractor listening on ${HOST}:${PORT}`));
+const server = app.listen(PORT, HOST, () => console.log(`UI Extractor listening on ${HOST}:${PORT}`));
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} received; stopping active extraction jobs…`);
+  for (const job of jobs.values()) {
+    if (job.status === 'running' || job.status === 'cancelling') {
+      job.shutdownRequested = true;
+      job.status = 'interrupted';
+      job.error = 'The server is shutting down. Start a new extraction after it is available.';
+      job.logs.push('Server shutdown interrupted this extraction.');
+      persistJob(job);
+      try { await job.cancelBrowser?.(); } catch {}
+    }
+  }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 8000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
