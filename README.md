@@ -135,3 +135,32 @@ The intended product direction is public free access with a future credits-based
 ## License
 
 No license has been specified yet. Add a `LICENSE` file before distributing or publishing this project if you intend to grant others reuse rights.
+
+## Phase 2 – extraction choices (initial implementation)
+
+The Phase 2 starter adds an extraction-type selector:
+
+- **Complete website** – captures pages and all supported resource categories.
+- **Website source + selected resources** – captures page HTML and only the selected resource categories.
+- **Screenshots only** – captures page screenshots without downloading external resource files.
+- **Selected resources** – captures the page wrapper and downloads only the selected resource categories.
+
+Resource categories can be selected independently: CSS, JavaScript, images, fonts, and video/audio. Unselected assets are not downloaded by the extractor; references may remain pointed at their original online URLs.
+
+The existing Phase 1 page limit remains in effect (maximum 2 pages per run). Page discovery/sitemap selection, individual asset preview/download, account credits, authentication, and payments are not included in this initial Phase 2 increment yet.
+
+### Phase 2 deployment update
+
+Replace these files in the existing GitHub repository:
+
+- `public/index.html`
+- `extractor.js`
+- `server.js`
+
+Keep the existing `Dockerfile`, `package.json`, `package-lock.json`, `render.yaml`, and other deployment files unchanged. Commit the changes and allow Render to deploy.
+
+## React frontend update
+
+The Phase 2 interface is implemented as a React 18 application using React hooks and a component-driven UI. The frontend is served from `public/index.html`; no separate frontend build step is required for the current deployment. React and HTM are loaded as browser ES modules from `esm.sh`, so the deployed browser needs internet access to load those frontend libraries. The existing Express API routes and extraction engine remain in place.
+
+For a later production-hardening pass, vendor/bundle the React dependencies locally (for example with Vite) so the UI does not depend on a third-party CDN at runtime.
