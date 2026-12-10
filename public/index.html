@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI Extractor</title>
+<style>
+  :root{
+    --bg:#0e0f13; --panel:#16181f; --panel2:#1c1f28; --line:#2a2e3a; --text:#e8eaf0; --muted:#8b91a3;
+    --accent:#7c5cff; --accent2:#22d3ee; --ok:#34d399; --warn:#fbbf24; --err:#f87171;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 500px at 20% -10%,#241b4d55,transparent),var(--bg);color:var(--text);
+    font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+  .wrap{max-width:920px;margin:0 auto;padding:40px 20px 80px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+  .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-weight:800}
+  h1{font-size:24px;margin:0;letter-spacing:-.02em}
+  .sub{color:var(--muted);margin:4px 0 28px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
+  .row{display:flex;gap:10px}
+  input[type=text],input[type=number],select,textarea{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    padding:12px 14px;border-radius:10px;font:inherit;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+  button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:12px 20px;font-weight:600;color:#fff;
+    background:linear-gradient(135deg,var(--accent),#5b8cff)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--text)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:16px}
+  label.f{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.05em}
+  .chk{display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px;cursor:pointer}
+  .chk input{accent-color:var(--accent);width:16px;height:16px}
+  details summary{cursor:pointer;color:var(--muted);margin-top:16px}
+  .hint{color:var(--muted);font-size:12px;margin-top:6px}
+  #log{background:#0a0b0e;border:1px solid var(--line);border-radius:10px;padding:12px;height:220px;overflow:auto;
+    font:12px/1.55 var(--mono);color:#b7bdd0;white-space:pre-wrap}
+  .bar{height:4px;background:var(--panel2);border-radius:4px;overflow:hidden;margin-bottom:12px}
+  .bar i{display:block;height:100%;width:30%;background:linear-gradient(90deg,var(--accent),var(--accent2));animation:slide 1.2s infinite ease-in-out}
+  @keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .stat b{display:block;font-size:20px}
+  .stat span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  .actions{display:flex;gap:10px;flex-wrap:wrap}
+  a.btn{text-decoration:none;display:inline-block}
+  h3{margin:22px 0 10px;font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .sw{display:flex;flex-wrap:wrap;gap:8px}
+  .sw div{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 10px 5px 5px;font:12px var(--mono);cursor:pointer}
+  .sw i{width:22px;height:22px;border-radius:5px;border:1px solid #ffffff22}
+  .tags{display:flex;flex-wrap:wrap;gap:6px}
+  .tags span{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px}
+  .err{color:var(--err)} .ok{color:var(--ok)}
+  ul.sk{margin:0;padding-left:18px;color:var(--muted);font:12px var(--mono);max-height:140px;overflow:auto}
+  footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><div class="logo">UI</div><h1>UI Extractor</h1></header>
+  <p class="sub">Paste a URL. Get a working offline copy: HTML, CSS, JS, images, fonts and video, all re-linked to local files.</p>
+
+  <form id="form" class="card">
+    <div class="row">
+      <input id="url" type="text" placeholder="https://example.com" autocomplete="off" required autofocus>
+      <button id="go" type="submit">Extract</button>
+    </div>
+
+    <div class="grid">
+      <div>
+        <label class="f" for="mode">Mode</label>
+        <select id="mode">
+          <option value="snapshot">Snapshot: looks identical, no JS (best for offline)</option>
+          <option value="faithful">Faithful: original HTML + JS kept</option>
+        </select>
+      </div>
+      <div>
+        <label class="f" for="viewport">Viewport</label>
+        <select id="viewport"><option value="desktop">Desktop 1440px</option><option value="mobile">Mobile 390px</option></select>
+      </div>
+      <div>
+        <label class="f" for="maxPages">Pages to crawl</label>
+        <input id="maxPages" type="number" min="1" max="50" value="1">
+      </div>
+      <div>
+        <label class="f" for="maxFileMB">Max file size (MB)</label>
+        <input id="maxFileMB" type="number" min="1" max="2000" value="100">
+      </div>
+    </div>
+
+    <div class="grid" style="margin-top:14px">
+      <label class="chk"><input id="scroll" type="checkbox" checked> Scroll page to load lazy content</label>
+      <label class="chk"><input id="screenshot" type="checkbox" checked> Save full-page screenshots</label>
+    </div>
+
+    <details>
+      <summary>Logged-in pages (optional)</summary>
+      <label class="f" for="cookies" style="margin-top:12px">Cookie header</label>
+      <textarea id="cookies" rows="2" placeholder="session=abc123; theme=dark"></textarea>
+      <div class="hint">Copy from your browser DevTools → Network → Request Headers → Cookie. Used only for this run, never stored.</div>
+    </details>
+  </form>
+
+  <section id="progress" class="card hidden">
+    <div class="bar" id="bar"><i></i></div>
+    <div id="log"></div>
+  </section>
+
+  <section id="result" class="card hidden">
+    <div id="resHead"></div>
+    <div class="stats" id="stats"></div>
+    <div class="actions" id="actions"></div>
+    <div id="tokens"></div>
+    <div id="skipped"></div>
+  </section>
+
+  <footer>Use only on sites you own or have permission to copy. Streaming video (HLS/DASH/blob) can't be saved; protected content is skipped.</footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1024).toFixed(0) + ' KB';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('go').disabled = true; $('go').textContent = 'Working…';
+  $('result').classList.add('hidden'); $('progress').classList.remove('hidden');
+  $('bar').classList.remove('hidden'); $('log').textContent = '';
+
+  const body = {
+    url: $('url').value.trim(), mode: $('mode').value, viewport: $('viewport').value,
+    maxPages: $('maxPages').value, maxFileMB: $('maxFileMB').value,
+    scroll: $('scroll').checked, screenshot: $('screenshot').checked, cookies: $('cookies').value.trim(),
+  };
+  try {
+    const r = await fetch('/api/extract', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'Request failed');
+    poll(j.id);
+  } catch (err) { finish(); $('log').textContent = 'Error: ' + err.message; }
+});
+
+function finish() { $('go').disabled = false; $('go').textContent = 'Extract'; $('bar').classList.add('hidden'); }
+
+async function poll(id, since = 0) {
+  try {
+    const j = await (await fetch(`/api/jobs/${id}?since=${since}`)).json();
+    if (j.logs.length) {
+      const log = $('log'); log.textContent += j.logs.join('\n') + '\n'; log.scrollTop = log.scrollHeight;
+    }
+    if (j.status === 'running') return setTimeout(() => poll(id, j.next), 700);
+    finish();
+    if (j.status === 'error') return showError(j.error);
+    showResult(id, j.result);
+  } catch (e) { setTimeout(() => poll(id, since), 1500); }
+}
+
+function showError(msg) {
+  $('result').classList.remove('hidden');
+  $('resHead').innerHTML = `<h2 class="err" style="margin:0">Extraction failed</h2><p>${esc(msg)}</p>`;
+  $('stats').innerHTML = $('actions').innerHTML = $('tokens').innerHTML = $('skipped').innerHTML = '';
+}
+
+function showResult(id, r) {
+  $('result').classList.remove('hidden');
+  $('resHead').innerHTML = `<h2 class="ok" style="margin:0 0 4px">Extracted ${esc(r.host)}</h2>`;
+  const c = r.byCat || {};
+  const stat = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
+  $('stats').innerHTML =
+    stat(r.pages.length, 'pages') + stat(c.css?.count || 0, 'css') + stat(c.js?.count || 0, 'js') +
+    stat(c.images?.count || 0, 'images') + stat(c.fonts?.count || 0, 'fonts') + stat(c.media?.count || 0, 'video / audio') +
+    stat(fmt(r.totalBytes), 'total size');
+  $('actions').innerHTML =
+    `<a class="btn" href="/api/jobs/${id}/zip"><button type="button">⬇ Download ZIP (${fmt(r.zipBytes)})</button></a>` +
+    `<a class="btn" href="${r.previewUrl}" target="_blank" rel="noopener"><button type="button" class="ghost">Open local preview ↗</button></a>`;
+
+  const t = r.tokens;
+  $('tokens').innerHTML = t ? `
+    <h3>Design tokens found</h3>
+    <div class="sw">${t.colors.map((x) => `<div title="used ${x.count}×" onclick="navigator.clipboard.writeText('${x.hex}')"><i style="background:${esc(x.value)}"></i>${x.hex}</div>`).join('')}</div>
+    <h3>Fonts</h3><div class="tags">${t.fonts.map((x) => `<span>${esc(x.family)}</span>`).join('')}</div>
+    <h3>Type sizes & radii</h3><div class="tags">${t.fontSizes.map((x) => `<span>${x.size}</span>`).join('')}${t.radii.map((x) => `<span>radius ${esc(x.radius)}</span>`).join('')}</div>` : '';
+
+  $('skipped').innerHTML = r.skippedCount ? `<h3>Skipped (${r.skippedCount}), still pointing at the live URL</h3>
+    <ul class="sk">${r.skipped.map((s) => `<li>${esc(s.url.slice(0, 100))}: ${esc(s.reason)}</li>`).join('')}</ul>` : '';
+}
+</script>
+</body>
+</html>
