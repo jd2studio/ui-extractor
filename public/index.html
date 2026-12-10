@@ -100,7 +100,17 @@
 
     <div class="grid">
       <div>
-        <label class="f" for="mode">Mode</label>
+        <label class="f" for="extractionType">What do you want to extract?</label>
+        <select id="extractionType">
+          <option value="complete">Complete website</option>
+          <option value="source">Website source + selected resources</option>
+          <option value="screenshots">Screenshots only</option>
+          <option value="resources">Selected resources</option>
+        </select>
+        <div class="hint">Choose the output type before starting.</div>
+      </div>
+      <div>
+        <label class="f" for="mode">HTML capture mode</label>
         <select id="mode">
           <option value="snapshot">Snapshot: looks identical, no JS (best for offline)</option>
           <option value="faithful">Faithful: original HTML + JS kept</option>
@@ -118,6 +128,18 @@
         <label class="f" for="maxFileMB">Max file size (MB)</label>
         <input id="maxFileMB" type="number" min="1" max="2000" value="100">
       </div>
+    </div>
+
+    <div id="resourceOptions" class="card" style="padding:14px;margin-top:14px;margin-bottom:0">
+      <strong>Resource types to include</strong>
+      <div class="grid" style="margin-top:10px">
+        <label class="chk"><input class="resourceType" type="checkbox" value="css" checked> CSS stylesheets</label>
+        <label class="chk"><input class="resourceType" type="checkbox" value="js" checked> JavaScript</label>
+        <label class="chk"><input class="resourceType" type="checkbox" value="images" checked> Images</label>
+        <label class="chk"><input class="resourceType" type="checkbox" value="fonts" checked> Fonts</label>
+        <label class="chk"><input class="resourceType" type="checkbox" value="media" checked> Video & audio</label>
+      </div>
+      <div class="hint">Unchecked resources remain linked to their original online URLs where possible.</div>
     </div>
 
     <div class="grid" style="margin-top:14px">
@@ -168,6 +190,7 @@ let timerHandle = null;
 let logVisible = true;
 let activeJobId = null;
 let latestStatus = 'idle';
+$('extractionType').addEventListener('change', () => { $('resourceOptions').classList.toggle('hidden', $('extractionType').value === 'screenshots'); });
 $('themeToggle').addEventListener('click', () => { const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = next; localStorage.setItem('ui-extractor-theme', next); });
 document.documentElement.dataset.theme = localStorage.getItem('ui-extractor-theme') || 'dark';
 
@@ -213,6 +236,7 @@ $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const target = $('url').value.trim();
   if (!target) return;
+  if ($('extractionType').value !== 'screenshots' && !$('resourceOptions').querySelector('.resourceType:checked') && $('extractionType').value !== 'screenshots') { alert('Select at least one resource type, or choose Screenshots only.'); return; }
   $('go').disabled = true; $('go').textContent = 'Starting…';
   $('result').classList.add('hidden'); $('progress').classList.remove('hidden');
   $('log').textContent = '';
@@ -223,7 +247,8 @@ $('form').addEventListener('submit', async (e) => {
   startTimer();
 
   const body = {
-    url: target, mode: $('mode').value, viewport: $('viewport').value,
+    url: target, mode: $('mode').value, extractionType: $('extractionType').value,
+    resourceTypes: [...document.querySelectorAll('.resourceType:checked')].map((x) => x.value), viewport: $('viewport').value,
     maxPages: $('maxPages').value, maxFileMB: $('maxFileMB').value,
     scroll: $('scroll').checked, screenshot: $('screenshot').checked, cookies: $('cookies').value.trim(),
   };
@@ -292,7 +317,7 @@ function showError(msg) {
 
 function showResult(id, r) {
   $('result').classList.remove('hidden');
-  $('resHead').innerHTML = `<h2 class="ok" style="margin:0 0 4px">Successfully extracted ${esc(r.host)}</h2><p class="success-meta">Finished in ${esc($('elapsed').textContent)} · Your files are ready.</p>`;
+  $('resHead').innerHTML = `<h2 class="ok" style="margin:0 0 4px">Successfully extracted ${esc(r.host)}</h2><p class="success-meta">Finished in ${esc($('elapsed').textContent)} · ${esc(r.extractionType || 'complete')} package ready.</p>`;
   const c = r.byCat || {};
   const stat = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
   $('stats').innerHTML =
