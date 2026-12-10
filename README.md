@@ -1,0 +1,137 @@
+# Website UI Extractor
+
+A browser-based website extraction tool that captures a local copy of a website, including its page structure and linked assets. The Phase 1 build focuses on a simple public demo, visible extraction progress, an approximate time estimate, cancellation, and a responsive light/dark interface.
+
+> **Project status:** Phase 1 prototype. It is suitable for controlled testing, not unrestricted public production use.
+
+## Features in Phase 1
+
+- Public demo access without a mandatory login.
+- Extract up to **2 pages per run** in the current demo configuration.
+- Uses Playwright to render pages and collect website files.
+- Captures HTML and supported resources such as CSS, JavaScript, images, fonts, and media where accessible.
+- Shows extraction stage, page/asset progress, elapsed time, and an approximate remaining-time range.
+- Allows a running extraction to be cancelled.
+- Generates a ZIP of the extracted site when a job completes successfully.
+- Provides a browser preview of the extracted site.
+- Includes light and dark themes, with the preference saved in the browser.
+- Exposes a health-check endpoint at `/health`.
+
+Actual results depend on the target website, access restrictions, client-side rendering, network conditions, and resources that the source site makes available.
+
+## Requirements
+
+For local development:
+
+- Node.js (use a current supported LTS release).
+- npm.
+- Playwright browser binaries and their required system dependencies.
+
+For deployment, use the included Dockerfile and a host that supports Docker and Chromium/Playwright workloads.
+
+## Run locally
+
+From the project root:
+
+```bash
+npm install
+npx playwright install chromium
+npm start
+```
+
+Then open:
+
+```text
+http://localhost:3000
+```
+
+If Chromium reports missing Linux system libraries, install the Playwright browser dependencies for your operating system or use the included Docker setup.
+
+## Deploy to Render
+
+This repository includes `Dockerfile`, `render.yaml`, and `RENDER-DEPLOY.md` for a Render Docker Web Service deployment.
+
+1. Upload the **contents** of this project folder to the root of a GitHub repository.
+2. In Render, create a **New → Web Service** and connect that repository.
+3. Choose the Docker deployment/runtime and use the repository's `Dockerfile`.
+4. Deploy and wait for the build to complete.
+5. Open the generated Render URL and test a small, public website first.
+
+No `APP_USERNAME` or `APP_PASSWORD` environment variables are required for the Phase 1 public demo. See [RENDER-DEPLOY.md](RENDER-DEPLOY.md) for deployment notes and limitations.
+
+## How extraction works
+
+1. The user enters a website URL and selects the available extraction settings.
+2. The frontend sends a request to `POST /api/extract`.
+3. The server creates a job and runs the extraction through `extractor.js` and Playwright.
+4. The frontend polls `GET /api/jobs/:id` to receive job status, progress, logs, and the approximate ETA.
+5. When the job completes, the server packages the captured site into a ZIP.
+6. The user can download the ZIP from `GET /api/jobs/:id/zip` or open the extracted-site preview.
+
+### Progress and time estimate
+
+The timer measures actual elapsed time. The remaining-time value is an estimate based on observed page and asset progress; it is not a guaranteed completion time. Websites with slow responses, large media, complex scripts, or blocked resources can take longer or produce incomplete results.
+
+### Cancellation
+
+The UI can request cancellation through `POST /api/jobs/:id/cancel`. The server asks the active Playwright browser job to stop. A cancelled run is marked as cancelled; **the current Phase 1 build does not generate a downloadable partial ZIP**.
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Health check; returns JSON status. |
+| `POST` | `/api/extract` | Starts an extraction job; returns a job ID. |
+| `GET` | `/api/jobs/:id` | Reads job status, progress, ETA, and new log entries. |
+| `POST` | `/api/jobs/:id/cancel` | Requests cancellation of a running job. |
+| `GET` | `/api/jobs/:id/zip` | Downloads the ZIP after successful completion. |
+| `GET` | `/preview/:id/...` | Serves the captured website preview. |
+
+## Project structure
+
+```text
+ui-extractor/
+├── public/
+│   └── index.html          # Frontend application
+├── server.js               # Express server, job APIs, ZIP and preview routes
+├── extractor.js            # Playwright-based extraction engine
+├── package.json            # Project scripts and dependencies
+├── package-lock.json       # Locked dependency tree
+├── Dockerfile              # Container image configuration
+├── render.yaml             # Render service configuration
+├── RENDER-DEPLOY.md        # Render deployment instructions
+├── PRODUCT-ROADMAP.md      # Product direction and future phases
+└── README.md               # Project documentation
+```
+
+## Current limitations
+
+- The Phase 1 demo is capped at two pages per extraction.
+- Authentication, accounts, credits, payments, and the proposed three-day credit refill are **not implemented**.
+- Selected-resource-only downloads and separate screenshot export workflows are planned for a later phase.
+- A cancelled extraction does not currently produce a partial ZIP.
+- Job state is held in server memory. Restarting or redeploying the service can lose active job information.
+- Extracted files are stored on the server's local filesystem. On Render's free service, local files are ephemeral and can be lost after restarts or redeployments; download results promptly.
+- Render free resources may be insufficient for large or media-heavy websites.
+- The ETA is approximate and can change as more work is discovered.
+
+## Security and responsible use
+
+Only extract websites that you own or have permission to inspect. Respect website terms, copyright, access controls, and applicable laws. Do not use session cookies or other credentials unless you are authorized to access the relevant site.
+
+Before opening this service to unrestricted public use, implement and test at least:
+
+- SSRF protection, including blocking localhost, private, link-local, and cloud metadata addresses, with DNS-rebinding-aware checks.
+- Rate limits, per-user/IP quotas, and concurrency limits.
+- Strong job isolation and resource/time limits.
+- Safe handling of uploaded or extracted content and preview isolation.
+- Automatic cleanup and durable storage appropriate to the product.
+- Abuse monitoring, operational logging, and clear acceptable-use rules.
+
+## Product direction
+
+The intended product direction is public free access with a future credits-based paid path, both light and dark themes, and user choice between extraction output types. The roadmap is documented in [PRODUCT-ROADMAP.md](PRODUCT-ROADMAP.md). Planned account credits and a three-day refill are proposals for a later phase, not active functionality in this build.
+
+## License
+
+No license has been specified yet. Add a `LICENSE` file before distributing or publishing this project if you intend to grant others reuse rights.
