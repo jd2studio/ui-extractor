@@ -5,20 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UI Extractor</title>
 <style>
-  :root{
-    --bg:#0e0f13; --panel:#16181f; --panel2:#1c1f28; --line:#2a2e3a; --text:#e8eaf0; --muted:#8b91a3;
-    --accent:#7c5cff; --accent2:#22d3ee; --ok:#34d399; --warn:#fbbf24; --err:#f87171;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
+  :root{color-scheme:dark;--bg:#0d0f14;--panel:#151922;--panel2:#1c2230;--line:#293143;--text:#edf0f7;--muted:#929bad;--accent:#7865f7;--accent2:#36c7d5;--ok:#35c99a;--warn:#eab75b;--err:#ef7777;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  [data-theme='light']{color-scheme:light;--bg:#f5f7fb;--panel:#fff;--panel2:#f1f3f8;--line:#e2e6ef;--text:#202534;--muted:#687184;--accent:#6554df;--accent2:#159eac;--ok:#16875e;--warn:#a66b08;--err:#c44747}
   *{box-sizing:border-box}
-  body{margin:0;background:radial-gradient(1200px 500px at 20% -10%,#241b4d55,transparent),var(--bg);color:var(--text);
+  body{margin:0;background:radial-gradient(1200px 500px at 20% -10%,#6554df18,transparent),var(--bg);color:var(--text);
     font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
-  .wrap{max-width:920px;margin:0 auto;padding:40px 20px 80px}
+  .wrap{max-width:1040px;margin:0 auto;padding:36px 20px 80px}
   header{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+  .header-actions{margin-left:auto;display:flex;gap:8px;align-items:center}.theme-btn{padding:9px 12px;background:var(--panel);border:1px solid var(--line);color:var(--text)}
   .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-weight:800}
   h1{font-size:24px;margin:0;letter-spacing:-.02em}
   .sub{color:var(--muted);margin:4px 0 28px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;margin-bottom:18px;box-shadow:0 12px 34px #00000008}
   .row{display:flex;gap:10px}
   input[type=text],input[type=number],select,textarea{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
     padding:12px 14px;border-radius:10px;font:inherit;outline:none}
@@ -60,6 +58,12 @@
   .intro p{margin:0;color:var(--muted);font-size:12px}
   .field-note{font-size:12px;color:var(--muted);margin:8px 0 0}
   .progress-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px}
+  .progress-metrics{display:flex;gap:9px;align-items:stretch;flex-wrap:wrap;justify-content:flex-end}
+  .metric{min-width:126px;text-align:right;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:9px 12px}
+  .metric span{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em}.metric strong{font:700 19px var(--mono);font-variant-numeric:tabular-nums}
+  .progress-track{height:8px;background:var(--panel2);border-radius:99px;overflow:hidden;margin:14px 0 8px}.progress-track i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:99px;transition:width .45s ease}
+  .progress-meta{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
+  .danger{background:#b94747;color:white}.danger:hover{filter:brightness(1.08)}.progress-actions{display:flex;justify-content:flex-end;margin:12px 0}
   .progress-title{font-weight:700;font-size:16px}
   .phase{font-size:12px;color:#c4b5fd;margin-top:3px}
   .timer{min-width:112px;text-align:right;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 11px}
@@ -75,12 +79,12 @@
   .success-meta{color:var(--muted);font-size:13px;margin:0 0 14px}
   .tip{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:12px;margin-top:14px;color:var(--muted);font-size:12px}
   .tip b{color:var(--text)}
-  @media(max-width:600px){.wrap{padding:24px 14px 56px}.row{flex-direction:column}.row button{width:100%}.progress-head{align-items:center}.timer{min-width:100px}.card{padding:16px}}
+  @media(max-width:600px){.wrap{padding:24px 14px 56px}.row{flex-direction:column}.row button{width:100%}.progress-head{align-items:flex-start;flex-direction:column}.progress-metrics{width:100%;justify-content:stretch}.metric{flex:1;min-width:0;text-align:left}.card{padding:16px}.header-actions{margin-left:auto}}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header><div class="logo">UI</div><h1>UI Extractor</h1></header>
+  <header><div class="logo">UI</div><h1>UI Extractor</h1><div class="header-actions"><button class="theme-btn" id="themeToggle" type="button" aria-label="Toggle theme">☀ / ☾</button></div></header>
   <p class="sub">Paste a URL. Get a working offline copy: HTML, CSS, JS, images, fonts and video, all re-linked to local files.</p>
 
   <div class="intro">
@@ -108,7 +112,7 @@
       </div>
       <div>
         <label class="f" for="maxPages">Pages to crawl</label>
-        <input id="maxPages" type="number" min="1" max="50" value="1">
+        <input id="maxPages" type="number" min="1" max="2" value="1">
       </div>
       <div>
         <label class="f" for="maxFileMB">Max file size (MB)</label>
@@ -121,7 +125,7 @@
       <label class="chk"><input id="screenshot" type="checkbox" checked> Save full-page screenshots</label>
     </div>
 
-    <p class="field-note">Tip: Start with 1 page to check the result. Larger crawls and media-heavy websites take longer.</p>
+    <p class="field-note">Free public testing currently supports up to 2 pages per run. Larger crawls and account credits are planned for a later phase.</p>
 
     <details>
       <summary>Logged-in pages (optional)</summary>
@@ -134,10 +138,11 @@
   <section id="progress" class="card hidden" aria-live="polite">
     <div class="progress-head">
       <div><div class="progress-title" id="progressTitle">Preparing your extraction…</div><div class="phase" id="phase">Starting browser</div></div>
-      <div class="timer"><span>Time elapsed</span><strong id="elapsed">00:00</strong></div>
+      <div class="progress-metrics"><div class="metric"><span>Time elapsed</span><strong id="elapsed">00:00</strong></div><div class="metric"><span>Estimated remaining</span><strong id="eta">Calculating…</strong></div></div>
     </div>
-    <p class="wait-note" id="waitNote">Most single-page captures take around 30 seconds to 3 minutes. Complex sites can take longer; this is a guide, not a guaranteed ETA.</p>
-    <div class="bar" id="bar"><i></i></div>
+    <p class="wait-note" id="waitNote">We estimate the remaining time from pages and assets processed so far. The estimate improves as the extraction discovers more work.</p>
+    <div class="progress-track"><i id="progressFill"></i></div><div class="progress-meta"><span id="progressPercent">Preparing…</span><span id="progressCounts">0 pages · 0 assets</span></div>
+    <div class="progress-actions"><button type="button" class="danger" id="cancelBtn">Stop extraction</button></div>
     <div class="log-head"><label for="log">Live activity</label><button type="button" class="ghost log-toggle" id="toggleLog">Hide log</button></div>
     <div id="log"></div>
     <div class="tip"><b>Please keep this tab open.</b> The timer shows time spent so far. Extraction speed depends on the website, page count, network and asset sizes.</div>
@@ -161,6 +166,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;'
 let startedAt = 0;
 let timerHandle = null;
 let logVisible = true;
+let activeJobId = null;
+let latestStatus = 'idle';
+$('themeToggle').addEventListener('click', () => { const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = next; localStorage.setItem('ui-extractor-theme', next); });
+document.documentElement.dataset.theme = localStorage.getItem('ui-extractor-theme') || 'dark';
 
 function elapsedText(ms) {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -206,10 +215,11 @@ $('form').addEventListener('submit', async (e) => {
   if (!target) return;
   $('go').disabled = true; $('go').textContent = 'Starting…';
   $('result').classList.add('hidden'); $('progress').classList.remove('hidden');
-  $('bar').classList.remove('hidden'); $('log').textContent = '';
+  $('log').textContent = '';
   $('progressTitle').textContent = 'Your extraction is in progress';
   $('phase').textContent = 'Queueing extraction';
-  $('waitNote').textContent = 'Most single-page captures take around 30 seconds to 3 minutes. Complex sites can take longer; this is a guide, not a guaranteed ETA.';
+  $('waitNote').textContent = 'We estimate the remaining time from pages and assets processed so far. The estimate improves as the extraction discovers more work.';
+  $('eta').textContent = 'Calculating…'; $('progressFill').style.width = '0%'; $('progressPercent').textContent = 'Preparing…'; $('progressCounts').textContent = '0 pages · 0 assets'; $('cancelBtn').disabled = false; $('cancelBtn').textContent = 'Stop extraction';
   startTimer();
 
   const body = {
@@ -221,14 +231,14 @@ $('form').addEventListener('submit', async (e) => {
     const r = await fetch('/api/extract', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || 'Request failed');
-    poll(j.id);
+    activeJobId = j.id; latestStatus = 'running'; poll(j.id);
   } catch (err) { stopTimer(); finish(); showError(err.message); }
 });
 
 function finish() {
   stopTimer();
   $('go').disabled = false; $('go').textContent = 'Start extraction →';
-  $('bar').classList.add('hidden');
+  $('cancelBtn').disabled = true; $('cancelBtn').textContent = 'Stop extraction';
 }
 
 async function poll(id, since = 0) {
@@ -236,13 +246,16 @@ async function poll(id, since = 0) {
     const response = await fetch(`/api/jobs/${id}?since=${since}`);
     if (!response.ok) throw new Error('Could not read extraction status');
     const j = await response.json();
+    latestStatus = j.status;
+    if (j.progress) updateProgress(j.progress);
     if (j.logs.length) {
       const log = $('log'); log.textContent += j.logs.join('\n') + '\n'; log.scrollTop = log.scrollHeight;
       updatePhase(j.logs);
     }
-    if (j.status === 'running') return setTimeout(() => poll(id, j.next), 800);
+    if (j.status === 'running' || j.status === 'cancelling') { if (j.status === 'cancelling') { $('cancelBtn').disabled = true; $('cancelBtn').textContent = 'Stopping…'; $('phase').textContent = 'Stopping browser and pending work…'; } return setTimeout(() => poll(id, j.next), 800); }
     finish();
     if (j.status === 'error') return showError(j.error);
+    if (j.status === 'cancelled') { $('progressTitle').textContent = 'Extraction cancelled'; $('phase').textContent = 'You stopped this extraction'; $('waitNote').textContent = 'No complete download was generated. You can adjust your settings and try again.'; $('eta').textContent = 'Stopped'; $('progressPercent').textContent = 'Cancelled'; return; }
     $('progressTitle').textContent = 'Extraction completed';
     $('phase').textContent = 'Your files are ready';
     $('waitNote').textContent = `Completed in ${$('elapsed').textContent}. Your extracted website is ready to preview or download.`;
@@ -252,6 +265,22 @@ async function poll(id, since = 0) {
     setTimeout(() => poll(id, since), 1800);
   }
 }
+
+function updateProgress(p) {
+  $('eta').textContent = p.etaMs == null ? 'Estimating…' : `${elapsedText(p.etaLowMs)}–${elapsedText(p.etaHighMs)}`;
+  $('progressFill').style.width = `${p.percent || 0}%`;
+  $('progressPercent').textContent = `${p.percent || 0}% estimated progress`;
+  $('progressCounts').textContent = `${p.completedPages || 0}/${p.targetPages || 1} pages · ${p.completedAssets || 0}/${p.discoveredAssets || 0} assets`;
+  if (p.stage) $('phase').textContent = p.stage;
+}
+
+$('cancelBtn').addEventListener('click', async () => {
+  if (!activeJobId || !['running','cancelling'].includes(latestStatus)) return;
+  if (!confirm('Stop this extraction? The current run will be cancelled and its download may be incomplete.')) return;
+  $('cancelBtn').disabled = true; $('cancelBtn').textContent = 'Stopping…';
+  try { await fetch(`/api/jobs/${activeJobId}/cancel`, { method: 'POST' }); latestStatus = 'cancelling'; }
+  catch { $('cancelBtn').disabled = false; $('cancelBtn').textContent = 'Try stopping again'; }
+});
 
 function showError(msg) {
   $('result').classList.remove('hidden');
