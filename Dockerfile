@@ -1,5 +1,5 @@
 # Match the Playwright image version to the npm Playwright dependency (1.49.0).
-FROM mcr.microsoft.com/playwright:v1.49.0-jammy
+FROM mcr.microsoft.com/playwright:v1.65.2-jammy
 
 WORKDIR /app
 
