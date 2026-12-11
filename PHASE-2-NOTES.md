@@ -18,3 +18,11 @@
 The current extractor still packages HTML page files as a local wrapper in all modes. “Screenshots only” means no external assets are downloaded; it does not mean the ZIP contains only PNG/JPEG files. “Selected resources” filters the resource categories downloaded, but it is not yet a standalone asset-picker UI.
 
 The Phase 1 page cap (maximum 2 pages per extraction) remains unchanged. No authentication or payment processing has been enabled.
+
+## Phase 2 Part 2 — Asset preview and downloads
+- Added an asset inventory to the completed extraction result.
+- Shows image thumbnails where supported, asset names, categories and file sizes.
+- Users can filter by asset category.
+- Users can download one asset or select multiple assets and download them as a ZIP.
+- Full website ZIP and website preview remain available.
+- Validation: server and frontend JavaScript syntax checks passed. Live extraction/deployment still requires testing.

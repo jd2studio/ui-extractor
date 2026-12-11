@@ -181,3 +181,14 @@ The frontend is a single-file React 18 application in `public/index.html` (UI co
 - Express serves `public/` and falls back to `public/index.html` for unknown non-API routes.
 - Run locally with `npm install` then `npm start` (default port 3000).
 - Docker/Render: the Dockerfile only runs `npm install --omit=dev`; there is nothing to build.
+
+## Update — 2026-12-11: Manual page selection
+
+- Added a **Discover website links** action to scan same-origin links on the entered website.
+- The discovered list includes the homepage and up to 100 internal page links, with labels and URLs.
+- Users can manually select up to two pages before starting extraction.
+- When selected URLs are provided, the extractor processes only those URLs instead of automatically crawling the first links it finds.
+- Added `POST /api/discover` for page discovery. Existing extraction API and response shape remain compatible.
+- The existing two-page maximum is unchanged.
+- Job persistence, ZIP generation, preview serving, extraction modes, themes and responsive styling are retained.
+- Validation performed: JavaScript syntax checks and static project checks. A live browser extraction and Render deployment must still be tested in the deployment environment.

@@ -51,6 +51,43 @@ function restoreJobs() {
 }
 restoreJobs();
 
+
+async function discoverPages(targetUrl) {
+  const browser = await require('playwright').chromium.launch({
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForTimeout(400);
+    const base = new URL(page.url());
+    const found = await page.evaluate(() => {
+      const seen = new Set();
+      return [...document.querySelectorAll('a[href]')].map((a) => ({
+        url: a.href,
+        label: (a.innerText || a.getAttribute('aria-label') || a.title || '').trim().replace(/\s+/g, ' ').slice(0, 120),
+      })).filter((item) => item.url);
+    });
+    const pages = [{ url: base.href, label: 'Homepage', title: await page.title().catch(() => '') }];
+    const seen = new Set([base.href.split('#')[0]]);
+    for (const item of found) {
+      try {
+        const u = new URL(item.url, base.href);
+        u.hash = '';
+        if (!['http:', 'https:'].includes(u.protocol) || u.origin !== base.origin) continue;
+        if (/\.(pdf|zip|png|jpe?g|gif|svg|webp|mp4|mp3|css|js|ico|woff2?)$/i.test(u.pathname)) continue;
+        if (seen.has(u.href)) continue;
+        seen.add(u.href);
+        pages.push({ url: u.href, label: item.label || u.pathname || 'Page', title: '' });
+        if (pages.length >= 101) break;
+      } catch {}
+    }
+    return pages;
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 const app = express();
 
 // Render health checks must remain accessible even when app password protection is enabled.
@@ -78,6 +115,27 @@ app.get('/vendor/:file', (req, res, next) => {
 });
 app.use(express.static(path.join(__dirname, 'public')));
 
+
+app.post('/api/discover', async (req, res) => {
+  let target;
+  try {
+    const raw = String((req.body || {}).url || '').trim();
+    const normalized = /^[a-z]+:\/\//i.test(raw)
+      ? raw
+      : (/^(localhost|\d+\.\d+\.\d+\.\d+)(:|\/|$)/i.test(raw) ? 'http://' : 'https://') + raw;
+    target = new URL(normalized);
+    if (!['http:', 'https:'].includes(target.protocol)) throw new Error();
+  } catch {
+    return res.status(400).json({ error: 'Enter a valid http(s) URL.' });
+  }
+  try {
+    const pages = await discoverPages(target.href);
+    res.json({ pages, total: pages.length });
+  } catch (err) {
+    res.status(502).json({ error: `Could not discover pages: ${err.message}` });
+  }
+});
+
 app.post('/api/extract', (req, res) => {
   const b = req.body || {};
   let url;
@@ -89,7 +147,8 @@ app.post('/api/extract', (req, res) => {
     return res.status(400).json({ error: 'Enter a valid http(s) URL.' });
   }
   const id = crypto.randomBytes(6).toString('hex');
-  const job = { id, status: 'running', logs: [], url: url.href, startedAt: Date.now(), result: null, error: null, progress: { stage: 'Queued', phase: 'queued', completedPages: 0, targetPages: Math.min(Math.max(parseInt(b.maxPages) || 1, 1), 2), discoveredAssets: 0, completedAssets: 0 }, cancelBrowser: null, cancelRequested: false };
+  const selectedUrls = Array.isArray(b.selectedUrls) ? [...new Set(b.selectedUrls.map((v) => { try { const u = new URL(String(v)); return u.origin === url.origin && /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } }).filter(Boolean))].slice(0, 2) : [];
+  const job = { id, status: 'running', logs: [], url: url.href, startedAt: Date.now(), result: null, error: null, progress: { stage: 'Queued', phase: 'queued', completedPages: 0, targetPages: selectedUrls.length || Math.min(Math.max(parseInt(b.maxPages) || 1, 1), 2), discoveredAssets: 0, completedAssets: 0 }, cancelBrowser: null, cancelRequested: false };
   jobs.set(id, job);
   const outDir = path.join(OUT, id);
   const emit = (m) => { job.logs.push(m); if (job.logs.length > 2000) job.logs.shift(); persistJob(job); };
@@ -98,7 +157,7 @@ app.post('/api/extract', (req, res) => {
   (async () => {
     try {
       await fsp.mkdir(outDir, { recursive: true });
-      const result = await extract({ ...b, url: url.href, isCancelled: () => job.cancelRequested, registerCancel: (fn) => { job.cancelBrowser = fn; }, onProgress: (patch) => { job.progress = { ...job.progress, ...patch, updatedAt: Date.now() }; persistJob(job); } }, outDir, emit);
+      const result = await extract({ ...b, selectedUrls, url: url.href, isCancelled: () => job.cancelRequested, registerCancel: (fn) => { job.cancelBrowser = fn; }, onProgress: (patch) => { job.progress = { ...job.progress, ...patch, updatedAt: Date.now() }; persistJob(job); } }, outDir, emit);
       emit('Creating ZIP…');
       const zipPath = path.join(outDir, 'site.zip');
       await new Promise((resolve, reject) => {
@@ -114,6 +173,15 @@ app.post('/api/extract', (req, res) => {
         skipped: result.skipped.slice(0, 50), skippedCount: result.skipped.length, tokens: result.tokens,
         zipBytes: (await fsp.stat(zipPath)).size,
         previewUrl: `/preview/${id}/index.html`,
+        assets: (await readAssetManifest(id)).map((asset, index) => ({
+          id: index,
+          name: path.basename(asset.file),
+          file: asset.file,
+          category: (asset.file.split('/')[1] || 'other'),
+          bytes: asset.bytes || 0,
+          previewUrl: /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(asset.file) ? `/preview/${id}/${asset.file.split('/').map(encodeURIComponent).join('/')}` : null,
+          downloadUrl: `/api/jobs/${id}/assets/${index}`,
+        })),
         host: url.hostname,
       };
       job.status = 'done';
@@ -156,6 +224,57 @@ app.post('/api/jobs/:id/cancel', async (req, res) => {
   persistJob(job);
   try { await job.cancelBrowser?.(); } catch {}
   res.json({ ok: true, status: 'cancelling' });
+});
+
+
+async function readAssetManifest(id) {
+  const manifestPath = path.join(OUT, id, 'site', '_extractor', 'manifest.json');
+  try {
+    const data = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
+    return Array.isArray(data.assets) ? data.assets : [];
+  } catch { return []; }
+}
+
+function safeAssetPath(id, asset) {
+  const root = path.resolve(OUT, id, 'site');
+  const target = path.resolve(root, asset.file);
+  return target.startsWith(root + path.sep) ? target : null;
+}
+
+app.get('/api/jobs/:id/assets/:assetId', async (req, res) => {
+  const { id } = req.params;
+  const job = jobs.get(id);
+  const index = Number(req.params.assetId);
+  if (!ID_RE.test(id) || !job || job.status !== 'done' || !Number.isInteger(index) || index < 0) return res.status(404).send('Asset not found');
+  const assets = await readAssetManifest(id);
+  const asset = assets[index];
+  if (!asset) return res.status(404).send('Asset not found');
+  const filePath = safeAssetPath(id, asset);
+  if (!filePath) return res.status(400).send('Invalid asset path');
+  try { await fsp.access(filePath); } catch { return res.status(404).send('Asset file is missing'); }
+  res.download(filePath, path.basename(asset.file));
+});
+
+app.post('/api/jobs/:id/assets/download-selected', async (req, res) => {
+  const { id } = req.params;
+  const job = jobs.get(id);
+  if (!ID_RE.test(id) || !job || job.status !== 'done') return res.status(404).json({ error: 'Extraction is not ready.' });
+  const requested = Array.isArray(req.body?.assetIds) ? [...new Set(req.body.assetIds.map(Number).filter(n => Number.isInteger(n) && n >= 0))] : [];
+  if (!requested.length || requested.length > 500) return res.status(400).json({ error: 'Select between 1 and 500 assets.' });
+  const assets = await readAssetManifest(id);
+  const selected = requested.map(index => assets[index]).filter(Boolean);
+  if (!selected.length) return res.status(400).json({ error: 'No valid assets were selected.' });
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="selected-assets-${id}.zip"`);
+  const zip = archiver('zip', { zlib: { level: 1 } });
+  zip.on('error', err => { console.error('Selected asset ZIP error:', err); if (!res.headersSent) res.status(500); res.end(); });
+  zip.pipe(res);
+  for (const asset of selected) {
+    const filePath = safeAssetPath(id, asset);
+    if (!filePath) continue;
+    try { await fsp.access(filePath); zip.file(filePath, { name: asset.file }); } catch {}
+  }
+  zip.finalize();
 });
 
 app.get('/api/jobs/:id/zip', (req, res) => {

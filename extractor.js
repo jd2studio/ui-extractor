@@ -225,7 +225,8 @@ async function extract(opts, outDir, emit) {
 
   // ---------- Phase 1: load pages ----------
   const pages = []; // {url, rel, html, links, title}
-  const queue = [startUrl];
+  const requestedPages = Array.isArray(opts.selectedUrls) ? opts.selectedUrls.filter((v) => { try { const u = new URL(v); return u.origin === origin && /^https?:$/.test(u.protocol); } catch { return false; } }).slice(0, maxPages) : [];
+  const queue = requestedPages.length ? requestedPages : [startUrl];
   const seen = new Set([stripHash(startUrl)]);
   let tokens = null;
   const shotDir = path.join(siteDir, '_extractor', 'screenshots');
@@ -290,7 +291,7 @@ async function extract(opts, outDir, emit) {
       progress({ stage: 'Capturing pages', phase: 'pages', completedPages: pages.length, targetPages: Math.min(maxPages, Math.max(queue.length + pages.length, 1)), discoveredAssets, completedAssets });
       seen.add(stripHash(finalUrl));
 
-      if (maxPages > 1) {
+      if (maxPages > 1 && !requestedPages.length) {
         for (const l of links) {
           try {
             const lu = new URL(l);

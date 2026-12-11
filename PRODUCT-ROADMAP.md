@@ -45,3 +45,8 @@ The exact meaning of the anonymous download allowance, credit cost per page, and
 ## Public-launch requirements
 
 Before unrestricted public access, add rate limiting, per-user/IP quotas, SSRF and private-network protections, concurrency limits, durable temporary storage, automatic cleanup, job isolation, observability and abuse monitoring. Do not expose the current prototype as an unrestricted public service.
+
+## Phase 2 progress update — 2026-12-11
+- Part 1: Internal link discovery and manual selection of up to two pages implemented.
+- Part 2: Asset inventory, image previews, category filtering, individual downloads and selected-assets ZIP implemented.
+- Remaining Phase 2 items: screenshot gallery/direct screenshot download; app-detection guidance; account and credit system; payment top-ups.
