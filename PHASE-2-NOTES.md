@@ -1,0 +1,20 @@
+# Phase 2 – Initial implementation notes
+
+## Included in this increment
+- Extraction type selector: complete website, source + selected resources, screenshots only, selected resources.
+- Resource category selection: CSS, JavaScript, images, fonts, video/audio.
+- Backend filters asset downloads by selected category.
+- Screenshot-only mode avoids external asset downloads while retaining the page capture and screenshot in the ZIP.
+- Result metadata identifies the chosen extraction type and resource categories.
+
+## Still planned for Phase 2
+1. Sitemap and link-based page discovery with a selectable page list.
+2. Asset inventory with previews, file sizes, checkboxes, and individual downloads.
+3. Separate screenshot gallery and direct screenshot download.
+4. Login-protected application detection and safe guidance modal.
+5. Account system, credit ledger, 3-day refill schedule, and payment top-ups.
+
+## Important behaviour
+The current extractor still packages HTML page files as a local wrapper in all modes. “Screenshots only” means no external assets are downloaded; it does not mean the ZIP contains only PNG/JPEG files. “Selected resources” filters the resource categories downloaded, but it is not yet a standalone asset-picker UI.
+
+The Phase 1 page cap (maximum 2 pages per extraction) remains unchanged. No authentication or payment processing has been enabled.
