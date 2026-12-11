@@ -57,3 +57,5 @@ KNOWN ISSUES
   - package-lock.json was not in the uploaded zip. Run "npm install" once and commit the new lock file
     (the old one in your repo still lists vite).
   - Google Fonts is still loaded from fonts.googleapis.com (fonts only).
+
+2026-12-11 update: Added internal-link discovery and manual selection of up to two pages before extraction.
