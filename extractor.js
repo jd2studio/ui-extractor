@@ -132,12 +132,12 @@ async function extract(opts, outDir, emit) {
       const ext = path.extname(new URL(url).pathname).toLowerCase();
       if (MEDIA_EXT.has(ext)) {
         try {
-          const h = await context.request.fetch(url, { method: 'HEAD', timeout: 15000 });
+          const h = await context.request.fetch(url, { method: 'HEAD', timeout: 8000 });
           const len = parseInt(h.headers()['content-length'] || '0');
           if (len > maxBytes) throw new Error(`too large (${(len / 1048576).toFixed(0)} MB > limit)`);
         } catch (e) { if (/too large/.test(e.message)) throw e; }
       }
-      const r = await context.request.get(url, { timeout: 60000, maxRedirects: 5, headers: { referer: startUrl } });
+      const r = await context.request.get(url, { timeout: 25000, maxRedirects: 5, headers: { referer: startUrl } });
       if (!r.ok()) throw new Error(`HTTP ${r.status()}`);
       const body = await r.body();
       if (body.length > maxBytes) throw new Error(`too large (${(body.length / 1048576).toFixed(0)} MB)`);
@@ -237,22 +237,24 @@ async function extract(opts, outDir, emit) {
     emit(`Loading page ${pages.length + 1}/${maxPages}: ${url}`);
     const page = await context.newPage();
     try {
-      const resp = await page.goto(url, { waitUntil: 'load', timeout: 45000 });
-      await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
+      const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      // Do not wait for networkidle: analytics, chat widgets and streaming requests
+      // can keep a page network-busy indefinitely. A short settle is faster and predictable.
+      await page.waitForTimeout(500);
       if (opts.scroll !== false) {
         emit('  scrolling to trigger lazy-loaded content…');
         await page.evaluate(async () => {
-          await new Promise((res) => {
-            const step = Math.max(300, innerHeight * 0.8);
-            let y = 0, n = 0;
-            const t = setInterval(() => {
-              scrollBy(0, step); y += step; n++;
-              if (y >= document.documentElement.scrollHeight || n > 120) { clearInterval(t); scrollTo(0, 0); res(); }
-            }, 150);
-          });
+          const step = Math.max(400, Math.floor(innerHeight * 0.9));
+          // A bounded pass triggers common lazy-loaded images without spending
+          // 18+ seconds crawling very long pages.
+          for (let n = 0; n < 8; n++) {
+            window.scrollBy(0, step);
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            if (window.scrollY + innerHeight >= document.documentElement.scrollHeight - 4) break;
+          }
+          window.scrollTo(0, 0);
         }).catch(() => {});
-        await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
-        await page.waitForTimeout(400);
+        await page.waitForTimeout(250);
       }
 
       const finalUrl = page.url();

@@ -67,7 +67,7 @@ app.use('/preview/:id', (req, res, next) => {
   express.static(path.join(OUT, req.params.id, 'site'), { index: 'index.html' })(req, res, next);
 });
 
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'dist')));
 
 app.post('/api/extract', (req, res) => {
   const b = req.body || {};
@@ -94,7 +94,7 @@ app.post('/api/extract', (req, res) => {
       const zipPath = path.join(outDir, 'site.zip');
       await new Promise((resolve, reject) => {
         const out = fs.createWriteStream(zipPath);
-        const zip = archiver('zip', { zlib: { level: 6 } });
+        const zip = archiver('zip', { zlib: { level: 1 } });
         out.on('close', resolve); zip.on('error', reject);
         zip.pipe(out);
         zip.directory(result.siteDir, false);
@@ -154,6 +154,11 @@ app.get('/api/jobs/:id/zip', (req, res) => {
   const job = jobs.get(id);
   if (!ID_RE.test(id) || !job || job.status !== 'done') return res.status(404).send('Not ready');
   res.download(path.join(OUT, id, 'site.zip'), `${job.result.host.replace(/[^\w.-]/g, '_')}-ui-extract.zip`);
+});
+
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api/') || req.path.startsWith('/preview/')) return next();
+  res.sendFile(path.join(__dirname, 'dist', 'index.html'));
 });
 
 const server = app.listen(PORT, HOST, () => console.log(`UI Extractor listening on ${HOST}:${PORT}`));

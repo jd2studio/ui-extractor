@@ -164,3 +164,25 @@ Keep the existing `Dockerfile`, `package.json`, `package-lock.json`, `render.yam
 The Phase 2 interface is implemented as a React 18 application using React hooks and a component-driven UI. The frontend is served from `public/index.html`; no separate frontend build step is required for the current deployment. React and HTM are loaded as browser ES modules from `esm.sh`, so the deployed browser needs internet access to load those frontend libraries. The existing Express API routes and extraction engine remain in place.
 
 For a later production-hardening pass, vendor/bundle the React dependencies locally (for example with Vite) so the UI does not depend on a third-party CDN at runtime.
+
+
+## Speed optimisation update
+- Browser navigation now waits for `domcontentloaded` plus a short settle delay instead of waiting for full `load` and `networkidle` (which can be held open by analytics, chat widgets, and streaming requests).
+- Lazy-load scrolling is bounded to a short pass rather than up to 120 scroll steps.
+- Lazy scrolling and full-page screenshots are off by default; users can enable them when fidelity matters more than speed.
+- Asset request timeouts are shorter, and ZIP compression uses a faster setting to reduce finalisation time.
+- These changes prioritise faster, more predictable extraction. Some pages may need the optional lazy-scroll or screenshot settings enabled for a more complete capture.
+
+## React frontend structure (Vite)
+
+The frontend is now a standard React application with a Vite build:
+
+- `public/` — static HTML entry and public assets
+- `src/main.jsx` — React application entry point
+- `src/App.jsx` — main application composition and extraction state
+- `src/components/` — reusable React UI components
+- `src/styles.css` — application styles and responsive breakpoints
+- `vite.config.js` — frontend build and local API proxy configuration
+- `dist/` — generated production frontend (created by `npm run build`)
+
+Run locally with `npm install`, then `npm run dev` for the Vite development server. The Express API runs separately with `npm start` (default port 3000). In production, the Docker build runs `npm run build`; Express serves the generated `dist/` directory alongside the existing extraction API and preview routes. React, React DOM and HTM are installed locally; the frontend no longer imports runtime libraries from a CDN.
