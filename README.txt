@@ -48,3 +48,5 @@
 - Kept the existing extractor experience, Supabase auth flow, account endpoint and Express/Playwright backend.
 - Registered page selection remains limited to 5; guest selection remains limited to 2.
 - Validation: Node.js syntax check passed for server.js and inline frontend script; ZIP integrity check passed. Live browser rendering, Supabase behaviour and Render deployment still require testing.
+
+2026-12-13 — Phase 6.1: expanded dashboard to full viewport, added responsive refinements, Supabase JS CDN fallback, free guest preview entry and one-successful-extraction browser lockout.
