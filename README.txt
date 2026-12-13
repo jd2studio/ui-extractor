@@ -49,4 +49,9 @@
 - Registered page selection remains limited to 5; guest selection remains limited to 2.
 - Validation: Node.js syntax check passed for server.js and inline frontend script; ZIP integrity check passed. Live browser rendering, Supabase behaviour and Render deployment still require testing.
 
-2026-12-13 — Phase 6.1: expanded dashboard to full viewport, added responsive refinements, Supabase JS CDN fallback, free guest preview entry and one-successful-extraction browser lockout.
+
+2026-12-13 — Phase 6.1 responsive workspace update
+- Expanded the application shell to the full browser viewport width.
+- Set the desktop workspace and sidebar to fit the viewport height, with the main content scrolling internally when needed.
+- Added responsive tablet and mobile layouts, including compact sidebar navigation and single-column dashboard cards.
+- Kept the existing pages, extractor functionality, API routes, and Supabase integration unchanged.
