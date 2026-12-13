@@ -27,3 +27,11 @@
 - Validation performed: `node --check server.js` passed; browser frontend script extracted from `public/index.html` and `node --check` passed.
 - Not verified: live Playwright detection against real login-protected sites, live extraction, and Render deployment.
 - Limitation: detection is heuristic and checks the initial landing page only. It may miss JavaScript-delayed login screens or protected subpages, and may flag public pages that contain sign-in forms.
+
+2026-12-13 — Phase 2 Part 5 Supabase integration
+- Added email/password sign-up and sign-in using Supabase Auth.
+- Added server-side token verification, account summary endpoint, credit reservation, completion and refund calls.
+- Added account credit display and Smart Generate Button state tracking.
+- Added PHASE-2-PART-5-SETUP.md and .env.example.
+- Requires SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY in the server environment.
+- Live Supabase and Render integration tests are still required; see setup guide for known limitations.

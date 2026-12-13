@@ -121,6 +121,50 @@ app.get('/health', (_req, res) => res.status(200).json({ ok: true }));
 
 app.use(express.json({ limit: '100kb' }));
 
+// Supabase server configuration. Never expose SUPABASE_SECRET_KEY to the browser.
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || '';
+const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY || '';
+const supabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY && SUPABASE_SECRET_KEY);
+
+async function supabaseRequest(endpoint, { method = 'GET', token, body } = {}) {
+  if (!supabaseConfigured) throw new Error('Supabase is not configured on the server.');
+  const response = await fetch(`${SUPABASE_URL}${endpoint}`, {
+    method,
+    headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${token || SUPABASE_SECRET_KEY}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.message || payload.msg || payload.error_description || payload.error || `Supabase request failed (${response.status})`);
+  return payload;
+}
+
+async function requireUser(req, res, next) {
+  try {
+    const auth = req.headers.authorization || '';
+    if (!auth.startsWith('Bearer ')) return res.status(401).json({ error: 'Sign in to access your account.' });
+    req.accessToken = auth.slice(7);
+    req.authUser = await supabaseRequest('/auth/v1/user', { token: req.accessToken });
+    if (!req.authUser?.id) return res.status(401).json({ error: 'Invalid login session.' });
+    next();
+  } catch { res.status(401).json({ error: 'Authentication failed. Please sign in again.' }); }
+}
+
+app.get('/api/config', (_req, res) => res.json({ supabaseUrl: SUPABASE_URL || null, supabasePublishableKey: SUPABASE_PUBLISHABLE_KEY || null, supabaseConfigured }));
+
+app.get('/api/account', requireUser, async (req, res) => {
+  try {
+    const uid = encodeURIComponent(req.authUser.id);
+    const [profiles, credits, history] = await Promise.all([
+      supabaseRequest(`/rest/v1/profiles?id=eq.${uid}&select=id,email,created_at`, { token: req.accessToken }),
+      supabaseRequest(`/rest/v1/credit_accounts?user_id=eq.${uid}&select=available_credits,next_refill_at`, { token: req.accessToken }),
+      supabaseRequest(`/rest/v1/extraction_history?user_id=eq.${uid}&select=job_id,target_url,page_count,status,credits_used,created_at,completed_at&order=created_at.desc&limit=20`, { token: req.accessToken }),
+    ]);
+    res.json({ profile: profiles[0] || null, credits: credits[0] || null, history });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
+
 // Serve extracted websites on this same public origin (Render exposes one port).
 app.use('/preview/:id', (req, res, next) => {
   if (!ID_RE.test(req.params.id)) return res.status(404).end();
@@ -162,7 +206,7 @@ app.post('/api/discover', async (req, res) => {
   }
 });
 
-app.post('/api/extract', (req, res) => {
+app.post('/api/extract', async (req, res) => {
   const b = req.body || {};
   let url;
   try {
@@ -174,7 +218,26 @@ app.post('/api/extract', (req, res) => {
   }
   const id = crypto.randomBytes(6).toString('hex');
   const selectedUrls = Array.isArray(b.selectedUrls) ? [...new Set(b.selectedUrls.map((v) => { try { const u = new URL(String(v)); return u.origin === url.origin && /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } }).filter(Boolean))].slice(0, 2) : [];
-  const job = { id, status: 'running', logs: [], url: url.href, startedAt: Date.now(), result: null, error: null, progress: { stage: 'Queued', phase: 'queued', completedPages: 0, targetPages: selectedUrls.length || Math.min(Math.max(parseInt(b.maxPages) || 1, 1), 2), discoveredAssets: 0, completedAssets: 0 }, cancelBrowser: null, cancelRequested: false };
+  const bearer = (req.headers.authorization || '').startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
+  let accountUser = null;
+  let reservedCredits = 0;
+  if (bearer) {
+    try { accountUser = await supabaseRequest('/auth/v1/user', { token: bearer }); }
+    catch { return res.status(401).json({ error: 'Your login session is invalid. Please sign in again.' }); }
+  }
+  const requestedPages = selectedUrls.length || Math.min(Math.max(parseInt(b.maxPages) || 1, 1), 2);
+  if (!accountUser && requestedPages > 2) return res.status(403).json({ error: 'Guest users can extract up to 2 pages. Sign in for 5 page credits.' });
+  if (accountUser) {
+    if (!supabaseConfigured) return res.status(503).json({ error: 'Supabase credit service is not configured on the server.' });
+    try {
+      await supabaseRequest('/rest/v1/rpc/reserve_extraction_credits', { method: 'POST', body: {
+        p_user_id: accountUser.id, p_job_id: id, p_target_url: url.href,
+        p_pages: requestedPages, p_selected_pages: selectedUrls,
+      }});
+      reservedCredits = requestedPages;
+    } catch (error) { return res.status(402).json({ error: error.message || 'Could not reserve credits.' }); }
+  }
+  const job = { id, userId: accountUser?.id || null, reservedCredits, status: 'running' , logs: [], url: url.href, startedAt: Date.now(), result: null, error: null, progress: { stage: 'Queued', phase: 'queued', completedPages: 0, targetPages: selectedUrls.length || Math.min(Math.max(parseInt(b.maxPages) || 1, 1), 2), discoveredAssets: 0, completedAssets: 0 }, cancelBrowser: null, cancelRequested: false };
   jobs.set(id, job);
   const outDir = path.join(OUT, id);
   const emit = (m) => { job.logs.push(m); if (job.logs.length > 2000) job.logs.shift(); persistJob(job); };
@@ -211,6 +274,7 @@ app.post('/api/extract', (req, res) => {
         screenshots: await readScreenshotManifest(id, result.pages),
         host: url.hostname,
       };
+      if (job.userId && job.reservedCredits) await supabaseRequest('/rest/v1/rpc/complete_extraction', { method: 'POST', body: { p_user_id: job.userId, p_job_id: id } });
       job.status = 'done';
       emit('Done ✔');
       persistJob(job);
@@ -218,16 +282,26 @@ app.post('/api/extract', (req, res) => {
       if (job.shutdownRequested) { job.status = 'interrupted'; job.error = 'The server restarted or shut down during extraction. Start a new extraction.'; emit('Extraction interrupted by server shutdown.'); }
       else if (e.code === 'CANCELLED' || job.cancelRequested) { job.status = 'cancelled'; job.error = 'Extraction cancelled. Completed work may be incomplete.'; emit('Extraction cancelled.'); }
       else { job.status = 'error'; job.error = e.message; emit('Error: ' + e.message); }
+      if (job.userId && job.reservedCredits && ['error', 'cancelled', 'interrupted'].includes(job.status)) {
+        try { await supabaseRequest('/rest/v1/rpc/refund_extraction_credits', { method: 'POST', body: { p_user_id: job.userId, p_job_id: id, p_final_status: job.status === 'cancelled' ? 'cancelled' : 'failed' } }); }
+        catch (refundError) { console.error('Credit refund failed:', refundError.message); }
+      }
       persistJob(job);
     }
   })();
 
-  res.json({ id });
+  res.json({ id, creditsReserved: reservedCredits });
 });
 
-app.get('/api/jobs/:id', (req, res) => {
+app.get('/api/jobs/:id', async (req, res) => {
   const job = jobs.get(req.params.id);
   if (!job) return res.status(404).json({ error: 'Unknown job' });
+  if (job.userId) {
+    const auth = req.headers.authorization || '';
+    if (!auth.startsWith('Bearer ')) return res.status(403).json({ error: 'Sign in to view this extraction.' });
+    try { const owner = await supabaseRequest('/auth/v1/user', { token: auth.slice(7) }); if (owner.id !== job.userId) return res.status(403).json({ error: 'This extraction belongs to another account.' }); }
+    catch { return res.status(401).json({ error: 'Invalid login session.' }); }
+  }
   const since = parseInt(req.query.since) || 0;
   const elapsedMs = Date.now() - job.startedAt;
   const p = job.progress || {};
