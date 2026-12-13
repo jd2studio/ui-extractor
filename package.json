@@ -1,8 +1,8 @@
 {
   "name": "ui-extractor",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "private": true,
-  "description": "Website UI extraction studio with Supabase authentication, account dashboard and freemium credits",
+  "description": "Multi-page website UI extraction studio with Supabase authentication, freemium credits and dashboard",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

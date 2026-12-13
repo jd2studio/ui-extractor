@@ -38,3 +38,13 @@
 
 
 [2026-12-13] Phase 5 combined build: added signup email-verification state with resend/change-email actions, forgot-password and password-recovery flows, stale auth-message clearing, account dashboard tabs (overview/profile/history), account credit refresh on dashboard load, and registered-user 5-page selection/extraction while preserving the existing single-file React + Express + Playwright architecture. SMTP remains deferred; see PHASE-5-COMBINED-SETUP.md for configuration and limitations.
+
+
+2026-12-13 — Phase 6: Multi-page workspace and dashboard redesign
+- Replaced the signed-in single-page dashboard tabs with separate Dashboard, Website Extractor, Extraction History, Profile and Settings pages.
+- Added client-side URL routing for /dashboard, /extractor, /history, /profile and /settings, including browser back/forward support; Express serves the application shell for these routes.
+- Added persistent sidebar navigation on desktop and compact horizontal navigation on mobile.
+- Redesigned the dashboard using the supplied reference: free-plan/credit summary, refill status, credit utilization, recent extraction activity and quick action to start a new extraction.
+- Kept the existing extractor experience, Supabase auth flow, account endpoint and Express/Playwright backend.
+- Registered page selection remains limited to 5; guest selection remains limited to 2.
+- Validation: Node.js syntax check passed for server.js and inline frontend script; ZIP integrity check passed. Live browser rendering, Supabase behaviour and Render deployment still require testing.
