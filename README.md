@@ -199,3 +199,6 @@ The frontend is a single-file React 18 application in `public/index.html` (UI co
 Completed extraction results now include a screenshot gallery when full-page screenshot capture is enabled. The gallery supports image previews, a larger viewer, individual screenshot downloads, and downloading selected screenshots as a ZIP. If screenshot capture was disabled, the gallery displays a clear message explaining how to enable it and rerun the extraction.
 
 Validation performed: `node --check server.js` and a separate `node --check` of the browser frontend script passed. A live Playwright extraction and Render deployment have not been verified in this environment.
+
+## Phase 2 Part 4 — Application detection
+The page-discovery step now checks the landing page for common authentication indicators and displays safe-use guidance before extraction when login protection appears likely. Detection is heuristic and advisory; it does not guarantee that all protected pages or delayed login flows will be identified. See `PHASE-2-NOTES.md` for details and validation status.

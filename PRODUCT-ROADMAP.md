@@ -51,3 +51,8 @@ Before unrestricted public access, add rate limiting, per-user/IP quotas, SSRF a
 - Part 2: Asset inventory, image previews, category filtering, individual downloads and selected-assets ZIP implemented.
 - Part 3: Screenshot gallery, full-size viewer, individual screenshot downloads and selected-screenshots ZIP implemented.
 - Remaining Phase 2 items: app-detection guidance; account and credit system; payment top-ups.
+
+## Phase 2 progress update — 2026-12-13
+- Part 4: Landing-page application/authentication signal detection and safe guidance dialog implemented.
+- Part 4 detection is heuristic and advisory; real-site coverage and deployment still require testing.
+- Remaining Phase 2 items: account and credit system; payment top-ups.

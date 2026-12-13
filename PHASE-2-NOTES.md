@@ -36,3 +36,11 @@ The Phase 1 page cap (maximum 2 pages per extraction) remains unchanged. No auth
 - If screenshot capture was disabled, the gallery explains how to enable it and rerun extraction.
 - Existing full website ZIP, asset browser, page discovery and preview remain available.
 - Validation: Node.js syntax checks passed for the backend and frontend script. Live Playwright extraction and Render deployment still require verification.
+
+## Phase 2 Part 4 — Application detection and safe guidance
+- Page discovery now inspects the landing page for password fields, username/email + password forms, authentication-style URLs, and HTTP 401/403 responses.
+- Returns a heuristic detection summary with confidence and signals; the frontend displays this result after link discovery.
+- If authentication appears likely, users see a guidance dialog before starting extraction. It explains what cannot be extracted from private applications and warns users to protect session cookies and never share passwords.
+- Users may go back or explicitly acknowledge the warning and continue.
+- Detection is advisory, not a security boundary or guarantee. It checks only the initial page and may miss delayed authentication flows or protected subpages.
+- Validation: backend and extracted frontend JavaScript syntax checks passed. Live Playwright and Render tests remain outstanding.

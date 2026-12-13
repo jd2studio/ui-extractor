@@ -58,16 +58,42 @@ async function discoverPages(targetUrl) {
   });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
-    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    const response = await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForTimeout(400);
     const base = new URL(page.url());
-    const found = await page.evaluate(() => {
-      const seen = new Set();
-      return [...document.querySelectorAll('a[href]')].map((a) => ({
+    const inspection = await page.evaluate(() => {
+      const links = [...document.querySelectorAll('a[href]')].map((a) => ({
         url: a.href,
         label: (a.innerText || a.getAttribute('aria-label') || a.title || '').trim().replace(/\s+/g, ' ').slice(0, 120),
       })).filter((item) => item.url);
+      const passwordInputs = document.querySelectorAll('input[type="password"]').length;
+      const forms = [...document.forms];
+      const loginForm = forms.some((form) => form.querySelector('input[type="password"]') && form.querySelector('input[type="email"],input[name*="user" i],input[name*="email" i],input[autocomplete="username"]'));
+      const bodyText = (document.body?.innerText || '').slice(0, 12000).toLowerCase();
+      const loginWords = /\b(sign in|log in|login|sign up|create account)\b/.test(bodyText);
+      const pathLooksAuth = /\/(login|log-in|signin|sign-in|auth)(\/|$)/i.test(location.pathname);
+      const appShell = !!(document.querySelector('#__next, #root, [data-reactroot], [ng-version], #app'));
+      return { links, passwordInputs, loginForm, loginWords, pathLooksAuth, appShell, title: document.title || '' };
     });
+    const found = inspection.links;
+    const status = response?.status?.() || 0;
+    const authRedirect = /\/(login|log-in|signin|sign-in|auth)(\/|$)/i.test(base.pathname);
+    const signals = [];
+    if (inspection.passwordInputs > 0) signals.push(`${inspection.passwordInputs} password field(s) detected`);
+    if (inspection.loginForm) signals.push('A username/email and password form was detected');
+    if (inspection.pathLooksAuth || authRedirect) signals.push('The page URL looks like an authentication route');
+    if (status === 401 || status === 403) signals.push(`The page returned HTTP ${status}`);
+    const protectedLikely = inspection.passwordInputs > 0 || inspection.loginForm || inspection.pathLooksAuth || authRedirect || status === 401 || status === 403;
+    const detection = {
+      protectedLikely,
+      confidence: protectedLikely ? (inspection.loginForm || status === 401 || status === 403 ? 'high' : 'medium') : 'low',
+      signals,
+      httpStatus: status,
+      finalUrl: base.href,
+      appShell: inspection.appShell,
+      title: inspection.title,
+      note: protectedLikely ? 'This page may require an authenticated session. Extraction can capture visible content, but it cannot reproduce private APIs, server-side logic, or account permissions.' : (inspection.appShell ? 'A client-rendered application shell was detected. Some content may load dynamically and may not be fully captured.' : 'No obvious login protection was detected. This does not guarantee that every page or resource is public.')
+    };
     const pages = [{ url: base.href, label: 'Homepage', title: await page.title().catch(() => '') }];
     const seen = new Set([base.href.split('#')[0]]);
     for (const item of found) {
@@ -82,7 +108,7 @@ async function discoverPages(targetUrl) {
         if (pages.length >= 101) break;
       } catch {}
     }
-    return pages;
+    return { pages, detection };
   } finally {
     await browser.close().catch(() => {});
   }
@@ -129,8 +155,8 @@ app.post('/api/discover', async (req, res) => {
     return res.status(400).json({ error: 'Enter a valid http(s) URL.' });
   }
   try {
-    const pages = await discoverPages(target.href);
-    res.json({ pages, total: pages.length });
+    const result = await discoverPages(target.href);
+    res.json({ pages: result.pages, total: result.pages.length, detection: result.detection });
   } catch (err) {
     res.status(502).json({ error: `Could not discover pages: ${err.message}` });
   }

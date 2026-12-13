@@ -16,3 +16,14 @@
 - Screenshots are shown only when full-page screenshot capture was enabled for the extraction.
 - Existing page discovery, manual page selection, asset browser, full ZIP and preview are preserved.
 - Backend and frontend JavaScript syntax checks passed. Live extraction and Render deployment still need verification.
+
+2026-12-13 — Phase 2 Part 4: Application Detection & Safe Guidance
+- Extended the existing page-discovery request to inspect the landing page for likely authentication signals.
+- Checks for password fields, username/email + password forms, authentication-style routes, and HTTP 401/403 responses.
+- Reports a cautious heuristic result with detected signals, confidence label, final URL and HTTP status.
+- Added an inline website-check summary and a confirmation guidance dialog before extraction when login protection appears likely.
+- Guidance explains extraction limitations for authenticated applications and warns users not to share passwords or session cookies; it permits continuing only after explicit acknowledgement.
+- Existing page selection, extraction modes, asset browser, screenshot gallery, ZIP downloads, backend extraction engine and API request shape remain unchanged. The discover response now additionally includes a `detection` object.
+- Validation performed: `node --check server.js` passed; browser frontend script extracted from `public/index.html` and `node --check` passed.
+- Not verified: live Playwright detection against real login-protected sites, live extraction, and Render deployment.
+- Limitation: detection is heuristic and checks the initial landing page only. It may miss JavaScript-delayed login screens or protected subpages, and may flag public pages that contain sign-in forms.
