@@ -59,6 +59,3 @@ KNOWN ISSUES
   - Google Fonts is still loaded from fonts.googleapis.com (fonts only).
 
 2026-12-11 update: Added internal-link discovery and manual selection of up to two pages before extraction.
-
-
-2026-12-13 — Phase 6.1 responsive full-width workspace, authentication script fallback, free guest preview entry point, and one-time guest preview lockout after successful extraction.
