@@ -182,6 +182,7 @@ app.post('/api/extract', (req, res) => {
           previewUrl: /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(asset.file) ? `/preview/${id}/${asset.file.split('/').map(encodeURIComponent).join('/')}` : null,
           downloadUrl: `/api/jobs/${id}/assets/${index}`,
         })),
+        screenshots: await readScreenshotManifest(id, result.pages),
         host: url.hostname,
       };
       job.status = 'done';
@@ -234,6 +235,70 @@ async function readAssetManifest(id) {
     return Array.isArray(data.assets) ? data.assets : [];
   } catch { return []; }
 }
+
+async function readScreenshotManifest(id, pages = []) {
+  const dir = path.join(OUT, id, 'site', '_extractor', 'screenshots');
+  try {
+    const names = (await fsp.readdir(dir)).filter(name => /\.png$/i.test(name)).sort();
+    return await Promise.all(names.map(async (name, index) => {
+      const fullPath = path.join(dir, name);
+      const stat = await fsp.stat(fullPath);
+      const stem = name.replace(/\.png$/i, '');
+      const page = pages.find(item => String(item.rel || '').replace(/[\/]/g, '_').replace(/\.html$/i, '') === stem) || pages[index] || {};
+      return {
+        id: index,
+        name,
+        title: page.title || page.url || `Screenshot ${index + 1}`,
+        pageUrl: page.url || '',
+        bytes: stat.size,
+        previewUrl: `/preview/${id}/_extractor/screenshots/${encodeURIComponent(name)}`,
+        downloadUrl: `/api/jobs/${id}/screenshots/${index}`,
+      };
+    }));
+  } catch { return []; }
+}
+
+function safeScreenshotPath(id, screenshot) {
+  const root = path.resolve(OUT, id, 'site', '_extractor', 'screenshots');
+  const target = path.resolve(root, screenshot.name);
+  return target.startsWith(root + path.sep) ? target : null;
+}
+
+app.get('/api/jobs/:id/screenshots/:screenshotId', async (req, res) => {
+  const { id } = req.params;
+  const job = jobs.get(id);
+  const index = Number(req.params.screenshotId);
+  if (!ID_RE.test(id) || !job || job.status !== 'done' || !Number.isInteger(index) || index < 0) return res.status(404).send('Screenshot not found');
+  const shots = await readScreenshotManifest(id, job.result?.pages || []);
+  const shot = shots[index];
+  if (!shot) return res.status(404).send('Screenshot not found');
+  const filePath = safeScreenshotPath(id, shot);
+  if (!filePath) return res.status(400).send('Invalid screenshot path');
+  try { await fsp.access(filePath); } catch { return res.status(404).send('Screenshot file is missing'); }
+  res.download(filePath, shot.name);
+});
+
+app.post('/api/jobs/:id/screenshots/download-selected', async (req, res) => {
+  const { id } = req.params;
+  const job = jobs.get(id);
+  if (!ID_RE.test(id) || !job || job.status !== 'done') return res.status(404).json({ error: 'Extraction is not ready.' });
+  const requested = Array.isArray(req.body?.screenshotIds) ? [...new Set(req.body.screenshotIds.map(Number).filter(n => Number.isInteger(n) && n >= 0))] : [];
+  if (!requested.length || requested.length > 100) return res.status(400).json({ error: 'Select between 1 and 100 screenshots.' });
+  const shots = await readScreenshotManifest(id, job.result?.pages || []);
+  const selected = requested.map(index => shots[index]).filter(Boolean);
+  if (!selected.length) return res.status(400).json({ error: 'No valid screenshots were selected.' });
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename=\"screenshots-${id}.zip\"`);
+  const zip = archiver('zip', { zlib: { level: 1 } });
+  zip.on('error', err => { console.error('Screenshot ZIP error:', err); if (!res.headersSent) res.status(500); res.end(); });
+  zip.pipe(res);
+  for (const shot of selected) {
+    const filePath = safeScreenshotPath(id, shot);
+    if (!filePath) continue;
+    try { await fsp.access(filePath); zip.file(filePath, { name: shot.name }); } catch {}
+  }
+  zip.finalize();
+});
 
 function safeAssetPath(id, asset) {
   const root = path.resolve(OUT, id, 'site');

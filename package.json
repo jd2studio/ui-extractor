@@ -1,6 +1,6 @@
 {
   "name": "ui-extractor",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Website UI extraction studio built with a single-file React frontend, Express and Playwright",
   "main": "server.js",

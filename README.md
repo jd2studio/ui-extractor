@@ -192,3 +192,10 @@ The frontend is a single-file React 18 application in `public/index.html` (UI co
 - The existing two-page maximum is unchanged.
 - Job persistence, ZIP generation, preview serving, extraction modes, themes and responsive styling are retained.
 - Validation performed: JavaScript syntax checks and static project checks. A live browser extraction and Render deployment must still be tested in the deployment environment.
+
+
+## Phase 2 Part 3 — Screenshot gallery
+
+Completed extraction results now include a screenshot gallery when full-page screenshot capture is enabled. The gallery supports image previews, a larger viewer, individual screenshot downloads, and downloading selected screenshots as a ZIP. If screenshot capture was disabled, the gallery displays a clear message explaining how to enable it and rerun the extraction.
+
+Validation performed: `node --check server.js` and a separate `node --check` of the browser frontend script passed. A live Playwright extraction and Render deployment have not been verified in this environment.

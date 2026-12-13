@@ -26,3 +26,13 @@ The Phase 1 page cap (maximum 2 pages per extraction) remains unchanged. No auth
 - Users can download one asset or select multiple assets and download them as a ZIP.
 - Full website ZIP and website preview remain available.
 - Validation: server and frontend JavaScript syntax checks passed. Live extraction/deployment still requires testing.
+
+
+## Phase 2 Part 3 — Screenshot gallery
+- Added a dedicated screenshot gallery to completed extraction results.
+- Displays captured full-page screenshots with page title/URL and file size.
+- Added a larger image viewer, individual screenshot downloads and multi-select ZIP downloads.
+- Screenshot files are read only from the extraction's `_extractor/screenshots` directory, with path containment checks on downloads.
+- If screenshot capture was disabled, the gallery explains how to enable it and rerun extraction.
+- Existing full website ZIP, asset browser, page discovery and preview remain available.
+- Validation: Node.js syntax checks passed for the backend and frontend script. Live Playwright extraction and Render deployment still require verification.
