@@ -178,7 +178,7 @@ app.use('/preview/:id', (req, res, next) => {
 // Frontend: single-file React app in public/index.html (no build step).
 // React, ReactDOM and htm are served from node_modules so the UI needs no CDN for scripts.
 const NM = path.join(__dirname, 'node_modules');
-const vendor = { 'react.js': 'react/umd/react.production.min.js', 'react-dom.js': 'react-dom/umd/react-dom.production.min.js', 'htm.js': 'htm/dist/htm.umd.js' };
+const vendor = { 'react.js': 'react/umd/react.production.min.js', 'react-dom.js': 'react-dom/umd/react-dom.production.min.js', 'htm.js': 'htm/dist/htm.umd.js', 'supabase.js': '@supabase/supabase-js/dist/umd/supabase.js' };
 app.get('/vendor/:file', (req, res, next) => {
   const rel = Object.prototype.hasOwnProperty.call(vendor, req.params.file) && vendor[req.params.file];
   if (!rel) return next();
