@@ -202,3 +202,7 @@ Validation performed: `node --check server.js` and a separate `node --check` of 
 
 ## Phase 2 Part 4 — Application detection
 The page-discovery step now checks the landing page for common authentication indicators and displays safe-use guidance before extraction when login protection appears likely. Detection is heuristic and advisory; it does not guarantee that all protected pages or delayed login flows will be identified. See `PHASE-2-NOTES.md` for details and validation status.
+
+
+## Phase 5 combined build
+See `PHASE-5-COMBINED-SETUP.md` for Supabase configuration, local setup, testing checklist and known limitations.

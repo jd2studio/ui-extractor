@@ -77,7 +77,7 @@ async function extract(opts, outDir, emit) {
   const startUrl = new URL(opts.url).href;
   const origin = new URL(startUrl).origin;
   const mode = opts.mode === 'faithful' ? 'faithful' : 'snapshot';
-  const maxPages = Math.min(Math.max(parseInt(opts.maxPages) || 1, 1), 2);
+  const maxPages = Math.min(Math.max(parseInt(opts.maxPages) || 1, 1), 5);
   const maxBytes = Math.max(parseFloat(opts.maxFileMB) || 100, 1) * 1024 * 1024;
   const extractionType = ['screenshots', 'resources', 'source', 'complete'].includes(opts.extractionType) ? opts.extractionType : 'complete';
   const selectedTypes = new Set(Array.isArray(opts.resourceTypes) ? opts.resourceTypes : ['css', 'js', 'images', 'fonts', 'media']);

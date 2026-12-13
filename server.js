@@ -154,6 +154,7 @@ app.get('/api/config', (_req, res) => res.json({ supabaseUrl: SUPABASE_URL || nu
 
 app.get('/api/account', requireUser, async (req, res) => {
   try {
+    await supabaseRequest('/rest/v1/rpc/refresh_user_credits', { method: 'POST', body: { p_user_id: req.authUser.id } });
     const uid = encodeURIComponent(req.authUser.id);
     const [profiles, credits, history] = await Promise.all([
       supabaseRequest(`/rest/v1/profiles?id=eq.${uid}&select=id,email,created_at`, { token: req.accessToken }),
@@ -217,7 +218,7 @@ app.post('/api/extract', async (req, res) => {
     return res.status(400).json({ error: 'Enter a valid http(s) URL.' });
   }
   const id = crypto.randomBytes(6).toString('hex');
-  const selectedUrls = Array.isArray(b.selectedUrls) ? [...new Set(b.selectedUrls.map((v) => { try { const u = new URL(String(v)); return u.origin === url.origin && /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } }).filter(Boolean))].slice(0, 2) : [];
+  const selectedUrls = Array.isArray(b.selectedUrls) ? [...new Set(b.selectedUrls.map((v) => { try { const u = new URL(String(v)); return u.origin === url.origin && /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } }).filter(Boolean))].slice(0, 5) : [];
   const bearer = (req.headers.authorization || '').startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
   let accountUser = null;
   let reservedCredits = 0;
@@ -225,7 +226,7 @@ app.post('/api/extract', async (req, res) => {
     try { accountUser = await supabaseRequest('/auth/v1/user', { token: bearer }); }
     catch { return res.status(401).json({ error: 'Your login session is invalid. Please sign in again.' }); }
   }
-  const requestedPages = selectedUrls.length || Math.min(Math.max(parseInt(b.maxPages) || 1, 1), 2);
+  const requestedPages = selectedUrls.length || Math.min(Math.max(parseInt(b.maxPages) || 1, 1), accountUser ? 5 : 2);
   if (!accountUser && requestedPages > 2) return res.status(403).json({ error: 'Guest users can extract up to 2 pages. Sign in for 5 page credits.' });
   if (accountUser) {
     if (!supabaseConfigured) return res.status(503).json({ error: 'Supabase credit service is not configured on the server.' });
@@ -237,7 +238,7 @@ app.post('/api/extract', async (req, res) => {
       reservedCredits = requestedPages;
     } catch (error) { return res.status(402).json({ error: error.message || 'Could not reserve credits.' }); }
   }
-  const job = { id, userId: accountUser?.id || null, reservedCredits, status: 'running' , logs: [], url: url.href, startedAt: Date.now(), result: null, error: null, progress: { stage: 'Queued', phase: 'queued', completedPages: 0, targetPages: selectedUrls.length || Math.min(Math.max(parseInt(b.maxPages) || 1, 1), 2), discoveredAssets: 0, completedAssets: 0 }, cancelBrowser: null, cancelRequested: false };
+  const job = { id, userId: accountUser?.id || null, reservedCredits, status: 'running' , logs: [], url: url.href, startedAt: Date.now(), result: null, error: null, progress: { stage: 'Queued', phase: 'queued', completedPages: 0, targetPages: selectedUrls.length || Math.min(Math.max(parseInt(b.maxPages) || 1, 1), accountUser ? 5 : 2), discoveredAssets: 0, completedAssets: 0 }, cancelBrowser: null, cancelRequested: false };
   jobs.set(id, job);
   const outDir = path.join(OUT, id);
   const emit = (m) => { job.logs.push(m); if (job.logs.length > 2000) job.logs.shift(); persistJob(job); };

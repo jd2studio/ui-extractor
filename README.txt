@@ -35,3 +35,6 @@
 - Added PHASE-2-PART-5-SETUP.md and .env.example.
 - Requires SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY in the server environment.
 - Live Supabase and Render integration tests are still required; see setup guide for known limitations.
+
+
+[2026-12-13] Phase 5 combined build: added signup email-verification state with resend/change-email actions, forgot-password and password-recovery flows, stale auth-message clearing, account dashboard tabs (overview/profile/history), account credit refresh on dashboard load, and registered-user 5-page selection/extraction while preserving the existing single-file React + Express + Playwright architecture. SMTP remains deferred; see PHASE-5-COMBINED-SETUP.md for configuration and limitations.

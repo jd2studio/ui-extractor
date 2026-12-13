@@ -1,8 +1,8 @@
 {
   "name": "ui-extractor",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
-  "description": "Website UI extraction studio built with a single-file React frontend, Express and Playwright",
+  "description": "Website UI extraction studio with Supabase authentication, account dashboard and freemium credits",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
