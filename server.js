@@ -160,15 +160,31 @@ function isPublicIp(address) {
   }
   if (net.isIPv6(address)) {
     const v = address.toLowerCase();
-    return v === '::1' ? false : (v.startsWith('2000:') || v.startsWith('2600:') || v.startsWith('2a00:') || v.startsWith('2c00:'));
+    // Global unicast is 2000::/3 (first hextet 2000-3fff). Exclude special-purpose ranges inside it:
+    // 2001::/32 Teredo, 2001:db8::/32 documentation, 2002::/16 6to4, 3fff::/20 documentation.
+    const parts = v.split(':');
+    const h0 = parseInt(parts[0] || '0', 16), h1 = parseInt(parts[1] || '0', 16);
+    if (Number.isNaN(h0) || (h0 & 0xe000) !== 0x2000) return false;
+    if (h0 === 0x2002 || (h0 === 0x2001 && (h1 === 0 || h1 === 0x0db8)) || (h0 === 0x3fff && h1 < 0x1000)) return false;
+    return true;
   }
   return false;
 }
 
+// Trim, add https:// when no scheme was typed, and let the URL constructor do the parsing.
+// Explicit schemes (javascript:, file:, ftp:, data: ...) are kept so validatePublicHttpUrl rejects them.
+function normalizeTargetUrl(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) throw new Error('Enter a valid http(s) URL.');
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) || /^(javascript|data|file|ftp|mailto|blob|vbscript|about):/i.test(raw);
+  return hasScheme ? raw : `https://${raw}`;
+}
+
 async function validatePublicHttpUrl(value) {
   let u;
-  try { u = new URL(value); } catch { throw new Error('Enter a valid website URL.'); }
-  if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) throw new Error('Only public http(s) website URLs are supported.');
+  try { u = new URL(value); } catch { throw new Error('Enter a valid http(s) URL.'); }
+  if (!['http:', 'https:'].includes(u.protocol)) throw new Error('Enter a valid http(s) URL.');
+  if (u.username || u.password) throw new Error('Only public http(s) website URLs are supported.');
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) throw new Error('Local and private network addresses cannot be extracted.');
   if (net.isIP(host)) {
@@ -256,13 +272,9 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.post('/api/discover', rateLimit({ windowMs: 60_000, max: 5 }), async (req, res) => {
   let target;
   try {
-    const raw = String((req.body || {}).url || '').trim();
-    const normalized = /^[a-z]+:\/\//i.test(raw)
-      ? raw
-      : (/^(localhost|\d+\.\d+\.\d+\.\d+)(:|\/|$)/i.test(raw) ? 'http://' : 'https://') + raw;
-    target = await validatePublicHttpUrl(normalized);
-  } catch {
-    return res.status(400).json({ error: 'Enter a valid http(s) URL.' });
+    target = await validatePublicHttpUrl(normalizeTargetUrl((req.body || {}).url));
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
   }
   try {
     const result = await discoverPages(target.href);
@@ -276,10 +288,9 @@ app.post('/api/extract', rateLimit({ windowMs: 60_000, max: 3 }), async (req, re
   const b = req.body || {};
   let url;
   try {
-    const raw = String(b.url || '').trim();
-    url = await validatePublicHttpUrl(/^[a-z]+:\/\//i.test(raw) ? raw : 'https://' + raw);
-  } catch {
-    return res.status(400).json({ error: 'Enter a valid http(s) URL.' });
+    url = await validatePublicHttpUrl(normalizeTargetUrl(b.url));
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
   }
   const activeJobs = [...jobs.values()].filter(j => j.status === 'running' || j.status === 'cancelling').length;
   if (activeJobs >= Math.max(1, Number(process.env.MAX_CONCURRENT_EXTRACTIONS) || 2)) return res.status(429).json({ error: 'The extractor is busy. Please try again shortly.' });
