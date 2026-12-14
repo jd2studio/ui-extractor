@@ -129,6 +129,7 @@ async function extract(opts, outDir, emit) {
 
   async function fetchRemote(url) {
     return net(async () => {
+      if (opts.validateRequestUrl) await opts.validateRequestUrl(url);
       const ext = path.extname(new URL(url).pathname).toLowerCase();
       if (MEDIA_EXT.has(ext)) {
         try {
@@ -238,6 +239,12 @@ async function extract(opts, outDir, emit) {
     emit(`Loading page ${pages.length + 1}/${maxPages}: ${url}`);
     const page = await context.newPage();
     try {
+      if (opts.validateRequestUrl) {
+        await page.route('**/*', async (route) => {
+          try { await opts.validateRequestUrl(route.request().url()); await route.continue(); }
+          catch { await route.abort('blockedbyclient'); }
+        });
+      }
       const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
       // Do not wait for networkidle: analytics, chat widgets and streaming requests
       // can keep a page network-busy indefinitely. A short settle is faster and predictable.

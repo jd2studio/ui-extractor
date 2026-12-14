@@ -55,3 +55,16 @@
 - Set the desktop workspace and sidebar to fit the viewport height, with the main content scrolling internally when needed.
 - Added responsive tablet and mobile layouts, including compact sidebar navigation and single-column dashboard cards.
 - Kept the existing pages, extractor functionality, API routes, and Supabase integration unchanged.
+
+2026-12-14 — Phase 8: Security and production-readiness baseline
+- Added baseline HTTP security headers and disabled the Express X-Powered-By header.
+- Added per-IP in-memory rate limits for website discovery (5/minute) and extraction starts (3/minute), using Render's forwarded client IP.
+- Added public DNS/IP validation to reject localhost, private, loopback, link-local, reserved and non-public target addresses.
+- Applied outbound URL validation to discovery browser requests, extraction browser requests/redirects, and remote asset fetches to reduce SSRF risk.
+- Added a configurable simultaneous extraction limit (MAX_CONCURRENT_EXTRACTIONS; default 2).
+- Increased newly generated extraction job IDs to 128-bit random identifiers while retaining compatibility with existing 12-hex stored job IDs.
+- Added consistent owner verification across job status, cancellation, ZIP, screenshot and asset endpoints; signed-in jobs require the owning Supabase account.
+- Existing server-side Supabase credit reservation/completion/refund calls and file path containment checks remain in place.
+- Validation performed: `node --check server.js` and `node --check extractor.js` passed; archive packaging/integrity checked.
+- Not verified: live Render deployment, real Supabase RPC/RLS atomicity, browser UI, real website extraction, multi-instance throttling, durable storage or penetration testing.
+- Known launch blockers: in-memory throttling resets on restart; Render free filesystem is ephemeral; guest quotas need durable server-side enforcement; inspect the original Supabase SQL/RLS; SMTP remains deferred. See PHASE-8-SECURITY-READINESS.md.

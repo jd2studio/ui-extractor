@@ -5,6 +5,8 @@ const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
+const dns = require('dns').promises;
+const net = require('net');
 const { extract } = require('./extractor');
 
 const PORT = parseInt(process.env.PORT) || 3000;
@@ -15,7 +17,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const jobs = new Map();
 const JOB_STORE = path.join(OUT, '_jobs');
 fs.mkdirSync(JOB_STORE, { recursive: true });
-const ID_RE = /^[a-f0-9]{12}$/;
+const ID_RE = /^(?:[a-f0-9]{12}|[a-f0-9]{32})$/;
 
 function persistJob(job) {
   // Small atomic snapshot: a process restart should not turn a known job into
@@ -58,6 +60,10 @@ async function discoverPages(targetUrl) {
   });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
+    await page.route('**/*', async (route) => {
+      try { await validatePublicHttpUrl(route.request().url()); await route.continue(); }
+      catch { await route.abort('blockedbyclient'); }
+    });
     const response = await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForTimeout(400);
     const base = new URL(page.url());
@@ -116,6 +122,66 @@ async function discoverPages(targetUrl) {
 
 const app = express();
 
+// Baseline security headers. Extracted previews get a separate sandbox policy below.
+app.disable('x-powered-by');
+// Render runs behind a trusted reverse proxy; use forwarded client IP for throttling.
+app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+
+// Small per-process rate limiter. Use a shared store before running multiple instances.
+const rateBuckets = new Map();
+function rateLimit({ windowMs = 60_000, max = 10 } = {}) {
+  return (req, res, next) => {
+    const key = `${req.ip}:${req.path}`;
+    const now = Date.now();
+    let bucket = rateBuckets.get(key);
+    if (!bucket || now - bucket.startedAt >= windowMs) bucket = { startedAt: now, count: 0 };
+    bucket.count += 1; rateBuckets.set(key, bucket);
+    if (bucket.count > max) return res.status(429).json({ error: 'Too many requests. Please wait a minute and try again.' });
+    if (rateBuckets.size > 5000) for (const [k, v] of rateBuckets) if (now - v.startedAt > windowMs * 2) rateBuckets.delete(k);
+    next();
+  };
+}
+
+function isPublicIp(address) {
+  if (net.isIPv4(address)) {
+    const parts = address.split('.').map(Number);
+    const [a,b] = parts;
+    return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)) || (a === 198 && b === 51) ||
+      (a === 203 && b === 0));
+  }
+  if (net.isIPv6(address)) {
+    const v = address.toLowerCase();
+    return v === '::1' ? false : (v.startsWith('2000:') || v.startsWith('2600:') || v.startsWith('2a00:') || v.startsWith('2c00:'));
+  }
+  return false;
+}
+
+async function validatePublicHttpUrl(value) {
+  let u;
+  try { u = new URL(value); } catch { throw new Error('Enter a valid website URL.'); }
+  if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) throw new Error('Only public http(s) website URLs are supported.');
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) throw new Error('Local and private network addresses cannot be extracted.');
+  if (net.isIP(host)) {
+    if (!isPublicIp(host)) throw new Error('Private or reserved IP addresses cannot be extracted.');
+  } else {
+    let records;
+    try { records = await dns.lookup(host, { all: true, verbatim: true }); }
+    catch { throw new Error('The website hostname could not be resolved.'); }
+    if (!records.length || records.some(record => !isPublicIp(record.address))) throw new Error('The website resolves to a private or reserved network address.');
+  }
+  return u;
+}
+
 // Render health checks must remain accessible even when app password protection is enabled.
 app.get('/health', (_req, res) => res.status(200).json({ ok: true }));
 
@@ -162,7 +228,7 @@ app.get('/api/account', requireUser, async (req, res) => {
       supabaseRequest(`/rest/v1/extraction_history?user_id=eq.${uid}&select=job_id,target_url,page_count,status,credits_used,created_at,completed_at&order=created_at.desc&limit=20`, { token: req.accessToken }),
     ]);
     res.json({ profile: profiles[0] || null, credits: credits[0] || null, history });
-  } catch (error) { res.status(500).json({ error: error.message }); }
+  } catch (error) { console.error('Account endpoint failed:', error.message); res.status(500).json({ error: 'Could not load your account. Please try again.' }); }
 });
 
 
@@ -187,15 +253,14 @@ app.get('/vendor/:file', (req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 
-app.post('/api/discover', async (req, res) => {
+app.post('/api/discover', rateLimit({ windowMs: 60_000, max: 5 }), async (req, res) => {
   let target;
   try {
     const raw = String((req.body || {}).url || '').trim();
     const normalized = /^[a-z]+:\/\//i.test(raw)
       ? raw
       : (/^(localhost|\d+\.\d+\.\d+\.\d+)(:|\/|$)/i.test(raw) ? 'http://' : 'https://') + raw;
-    target = new URL(normalized);
-    if (!['http:', 'https:'].includes(target.protocol)) throw new Error();
+    target = await validatePublicHttpUrl(normalized);
   } catch {
     return res.status(400).json({ error: 'Enter a valid http(s) URL.' });
   }
@@ -207,17 +272,18 @@ app.post('/api/discover', async (req, res) => {
   }
 });
 
-app.post('/api/extract', async (req, res) => {
+app.post('/api/extract', rateLimit({ windowMs: 60_000, max: 3 }), async (req, res) => {
   const b = req.body || {};
   let url;
   try {
     const raw = String(b.url || '').trim();
-    url = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : (/^(localhost|\d+\.\d+\.\d+\.\d+)(:|\/|$)/i.test(raw) ? 'http://' : 'https://') + raw);
-    if (!/^https?:$/.test(url.protocol)) throw new Error();
+    url = await validatePublicHttpUrl(/^[a-z]+:\/\//i.test(raw) ? raw : 'https://' + raw);
   } catch {
     return res.status(400).json({ error: 'Enter a valid http(s) URL.' });
   }
-  const id = crypto.randomBytes(6).toString('hex');
+  const activeJobs = [...jobs.values()].filter(j => j.status === 'running' || j.status === 'cancelling').length;
+  if (activeJobs >= Math.max(1, Number(process.env.MAX_CONCURRENT_EXTRACTIONS) || 2)) return res.status(429).json({ error: 'The extractor is busy. Please try again shortly.' });
+  const id = crypto.randomBytes(16).toString('hex');
   const selectedUrls = Array.isArray(b.selectedUrls) ? [...new Set(b.selectedUrls.map((v) => { try { const u = new URL(String(v)); return u.origin === url.origin && /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } }).filter(Boolean))].slice(0, 5) : [];
   const bearer = (req.headers.authorization || '').startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
   let accountUser = null;
@@ -247,7 +313,7 @@ app.post('/api/extract', async (req, res) => {
   (async () => {
     try {
       await fsp.mkdir(outDir, { recursive: true });
-      const result = await extract({ ...b, selectedUrls, url: url.href, isCancelled: () => job.cancelRequested, registerCancel: (fn) => { job.cancelBrowser = fn; }, onProgress: (patch) => { job.progress = { ...job.progress, ...patch, updatedAt: Date.now() }; persistJob(job); } }, outDir, emit);
+      const result = await extract({ ...b, selectedUrls, url: url.href, validateRequestUrl: validatePublicHttpUrl, isCancelled: () => job.cancelRequested, registerCancel: (fn) => { job.cancelBrowser = fn; }, onProgress: (patch) => { job.progress = { ...job.progress, ...patch, updatedAt: Date.now() }; persistJob(job); } }, outDir, emit);
       emit('Creating ZIP…');
       const zipPath = path.join(outDir, 'site.zip');
       await new Promise((resolve, reject) => {
@@ -292,6 +358,22 @@ app.post('/api/extract', async (req, res) => {
   })();
 
   res.json({ id, creditsReserved: reservedCredits });
+});
+
+// Enforce job ownership consistently for status, cancellation, downloads and ZIP endpoints.
+app.use('/api/jobs/:id', async (req, res, next) => {
+  const id = req.params.id;
+  if (!ID_RE.test(id)) return res.status(404).json({ error: 'Extraction not found.' });
+  const job = jobs.get(id);
+  if (!job) return res.status(404).json({ error: 'Unknown job.' });
+  if (!job.userId) return next(); // Guest jobs are protected by a cryptographically random 128-bit job ID.
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return res.status(403).json({ error: 'Sign in to access this extraction.' });
+  try {
+    const owner = await supabaseRequest('/auth/v1/user', { token: auth.slice(7) });
+    if (owner.id !== job.userId) return res.status(403).json({ error: 'This extraction belongs to another account.' });
+    next();
+  } catch { return res.status(401).json({ error: 'Invalid login session.' }); }
 });
 
 app.get('/api/jobs/:id', async (req, res) => {
