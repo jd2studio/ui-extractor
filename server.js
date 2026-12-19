@@ -305,6 +305,33 @@ app.post('/api/extract', rateLimit({ windowMs: 60_000, max: 3 }), async (req, re
   }
   const requestedPages = selectedUrls.length || Math.min(Math.max(parseInt(b.maxPages) || 1, 1), accountUser ? 5 : 2);
   if (!accountUser && requestedPages > 2) return res.status(403).json({ error: 'Guest users can extract up to 2 pages. Sign in for 5 page credits.' });
+  let guestUsage = null;
+  if (!accountUser) {
+    if (!supabaseConfigured) return res.status(503).json({ error: 'Guest usage protection is not configured. Please try again later.' });
+    const guestLimitSecret = process.env.GUEST_LIMIT_SECRET || SUPABASE_SECRET_KEY;
+    if (!guestLimitSecret) return res.status(503).json({ error: 'Guest usage protection is not configured.' });
+    const ipAddress = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 128);
+    const ipHash = crypto.createHmac('sha256', guestLimitSecret).update(ipAddress).digest('hex');
+    try {
+      const usage = await supabaseRequest('/rest/v1/rpc/reserve_guest_extraction_pages', {
+        method: 'POST',
+        body: { p_ip_hash: ipHash, p_pages: requestedPages, p_job_id: id },
+      });
+      guestUsage = Array.isArray(usage) ? usage[0] : usage;
+      if (!guestUsage?.allowed) {
+        const retryAfter = Math.max(1, Number(guestUsage?.retry_after_seconds) || 86400);
+        res.setHeader('Retry-After', String(retryAfter));
+        return res.status(429).json({
+          error: 'Guest limit reached. You can extract up to 2 pages per IP address every 24 hours. Sign in to use your account credits.',
+          remainingPages: Math.max(0, Number(guestUsage?.remaining_pages) || 0),
+          retryAfterSeconds: retryAfter,
+        });
+      }
+    } catch (error) {
+      console.error('Guest usage reservation failed:', error.message);
+      return res.status(503).json({ error: 'Could not verify guest usage. Please try again later.' });
+    }
+  }
   if (accountUser) {
     if (!supabaseConfigured) return res.status(503).json({ error: 'Supabase credit service is not configured on the server.' });
     try {
@@ -353,6 +380,7 @@ app.post('/api/extract', rateLimit({ windowMs: 60_000, max: 3 }), async (req, re
         host: url.hostname,
       };
       if (job.userId && job.reservedCredits) await supabaseRequest('/rest/v1/rpc/complete_extraction', { method: 'POST', body: { p_user_id: job.userId, p_job_id: id } });
+      if (!job.userId) await supabaseRequest('/rest/v1/rpc/finalize_guest_extraction_pages', { method: 'POST', body: { p_job_id: id, p_final_status: 'completed' } });
       job.status = 'done';
       emit('Done ✔');
       persistJob(job);
@@ -360,6 +388,10 @@ app.post('/api/extract', rateLimit({ windowMs: 60_000, max: 3 }), async (req, re
       if (job.shutdownRequested) { job.status = 'interrupted'; job.error = 'The server restarted or shut down during extraction. Start a new extraction.'; emit('Extraction interrupted by server shutdown.'); }
       else if (e.code === 'CANCELLED' || job.cancelRequested) { job.status = 'cancelled'; job.error = 'Extraction cancelled. Completed work may be incomplete.'; emit('Extraction cancelled.'); }
       else { job.status = 'error'; job.error = e.message; emit('Error: ' + e.message); }
+      if (!job.userId && ['error', 'cancelled', 'interrupted'].includes(job.status)) {
+        try { await supabaseRequest('/rest/v1/rpc/finalize_guest_extraction_pages', { method: 'POST', body: { p_job_id: id, p_final_status: 'refunded' } }); }
+        catch (refundError) { console.error('Guest usage refund failed:', refundError.message); }
+      }
       if (job.userId && job.reservedCredits && ['error', 'cancelled', 'interrupted'].includes(job.status)) {
         try { await supabaseRequest('/rest/v1/rpc/refund_extraction_credits', { method: 'POST', body: { p_user_id: job.userId, p_job_id: id, p_final_status: job.status === 'cancelled' ? 'cancelled' : 'failed' } }); }
         catch (refundError) { console.error('Credit refund failed:', refundError.message); }
@@ -368,7 +400,7 @@ app.post('/api/extract', rateLimit({ windowMs: 60_000, max: 3 }), async (req, re
     }
   })();
 
-  res.json({ id, creditsReserved: reservedCredits });
+  res.json({ id, creditsReserved: reservedCredits, guestRemainingPages: guestUsage ? Math.max(0, Number(guestUsage.remaining_pages) || 0) : null });
 });
 
 // Enforce job ownership consistently for status, cancellation, downloads and ZIP endpoints.

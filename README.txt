@@ -59,3 +59,12 @@ KNOWN ISSUES
   - Google Fonts is still loaded from fonts.googleapis.com (fonts only).
 
 2026-12-11 update: Added internal-link discovery and manual selection of up to two pages before extraction.
+
+2026-12-19 update — Phase 8 guest page quota (branch: phase-8-guest-ip-limit)
+- Added Supabase migration supabase/migrations/20261219_guest_ip_page_limit.sql. It creates a server-only usage table and atomic RPCs for reserving and finalizing guest pages.
+- Guest allowance is now designed as a combined maximum of 2 pages per IP in a rolling 24-hour window, not 2 pages per request. Completed pages count for 24 hours; unfinished reservations expire after 30 minutes; failed/cancelled jobs are refunded.
+- IP addresses are stored only as HMAC-SHA256 digests. Set optional GUEST_LIMIT_SECRET in Render Environment to a long random secret; if omitted, the server uses SUPABASE_SECRET_KEY. Never expose either secret in the browser.
+- Updated server.js to reserve guest pages before starting, finalize on success, and refund on failure/cancellation/interruption.
+- Updated public/index.html to display remaining guest pages and the backend's quota error.
+- REQUIRED BEFORE DEPLOY: run the migration in Supabase SQL Editor, then set GUEST_LIMIT_SECRET in Render (recommended), deploy this branch, and test two pages, a third-page attempt, expiry, failed/cancelled extraction, and signed-in credit extraction.
+- Verification status: GitHub branch edits committed; no live Supabase/Render test or automated test run has been performed. Do not merge/deploy until the migration and quota behaviour are verified.
