@@ -315,7 +315,7 @@ app.post('/api/extract', rateLimit({ windowMs: 60_000, max: 3 }), async (req, re
     try {
       const usage = await supabaseRequest('/rest/v1/rpc/reserve_guest_extraction_pages', {
         method: 'POST',
-        body: { p_ip_hash: ipHash, p_pages: requestedPages },
+        body: { p_ip_hash: ipHash, p_pages: requestedPages, p_job_id: id },
       });
       guestUsage = Array.isArray(usage) ? usage[0] : usage;
       if (!guestUsage?.allowed) {
@@ -380,6 +380,7 @@ app.post('/api/extract', rateLimit({ windowMs: 60_000, max: 3 }), async (req, re
         host: url.hostname,
       };
       if (job.userId && job.reservedCredits) await supabaseRequest('/rest/v1/rpc/complete_extraction', { method: 'POST', body: { p_user_id: job.userId, p_job_id: id } });
+      if (!job.userId) await supabaseRequest('/rest/v1/rpc/finalize_guest_extraction_pages', { method: 'POST', body: { p_job_id: id, p_final_status: 'completed' } });
       job.status = 'done';
       emit('Done ✔');
       persistJob(job);
@@ -387,6 +388,10 @@ app.post('/api/extract', rateLimit({ windowMs: 60_000, max: 3 }), async (req, re
       if (job.shutdownRequested) { job.status = 'interrupted'; job.error = 'The server restarted or shut down during extraction. Start a new extraction.'; emit('Extraction interrupted by server shutdown.'); }
       else if (e.code === 'CANCELLED' || job.cancelRequested) { job.status = 'cancelled'; job.error = 'Extraction cancelled. Completed work may be incomplete.'; emit('Extraction cancelled.'); }
       else { job.status = 'error'; job.error = e.message; emit('Error: ' + e.message); }
+      if (!job.userId && ['error', 'cancelled', 'interrupted'].includes(job.status)) {
+        try { await supabaseRequest('/rest/v1/rpc/finalize_guest_extraction_pages', { method: 'POST', body: { p_job_id: id, p_final_status: 'refunded' } }); }
+        catch (refundError) { console.error('Guest usage refund failed:', refundError.message); }
+      }
       if (job.userId && job.reservedCredits && ['error', 'cancelled', 'interrupted'].includes(job.status)) {
         try { await supabaseRequest('/rest/v1/rpc/refund_extraction_credits', { method: 'POST', body: { p_user_id: job.userId, p_job_id: id, p_final_status: job.status === 'cancelled' ? 'cancelled' : 'failed' } }); }
         catch (refundError) { console.error('Credit refund failed:', refundError.message); }
